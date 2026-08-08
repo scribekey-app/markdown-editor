@@ -17,26 +17,15 @@ class MarkdownEditsTest {
     @Test
     fun `heading applies to the paragraph under a collapsed cursor`() {
         val source = "Standup notes"
-        val edit = cycleHeading(source, TextRange(4))
-        assertEquals("## Standup notes", apply(source, edit))
+        assertEquals("## Standup notes", apply(source, setHeading(source, TextRange(4), 2)))
     }
 
     @Test
-    fun `pressing heading walks the sizes and then returns to body text`() {
-        val body = "Standup notes"
-        val h2 = apply(body, cycleHeading(body, TextRange(4)))
-        assertEquals("## Standup notes", h2)
-        val h3 = apply(h2, cycleHeading(h2, TextRange(6)))
-        assertEquals("### Standup notes", h3)
-        assertEquals(body, apply(h3, cycleHeading(h3, TextRange(6))))
-    }
-
-    @Test
-    fun `a size the cycle does not contain turns off in one press`() {
-        // H1 comes from the picker and `####` from a rewriting prompt. Neither is a step in the
-        // walk, so pressing on one ends the heading rather than demoting it.
-        assertEquals("Standup", apply("# Standup", cycleHeading("# Standup", TextRange(4))))
-        assertEquals("Standup", apply("#### Standup", cycleHeading("#### Standup", TextRange(7))))
+    fun `every level the picker offers writes its own marker`() {
+        HEADING_LEVELS.forEach { level ->
+            val marker = "#".repeat(level)
+            assertEquals("$marker Standup", apply("Standup", setHeading("Standup", TextRange(2), level)))
+        }
     }
 
     @Test
@@ -49,13 +38,13 @@ class MarkdownEditsTest {
     @Test
     fun `heading replaces a bullet marker rather than stacking on it`() {
         val source = "- Standup notes"
-        assertEquals("## Standup notes", apply(source, cycleHeading(source, TextRange(5))))
+        assertEquals("## Standup notes", apply(source, setHeading(source, TextRange(5), 2)))
     }
 
     @Test
     fun `heading only touches the cursor's own line`() {
         val source = "one\ntwo\nthree"
-        assertEquals("one\n## two\nthree", apply(source, cycleHeading(source, TextRange(5))))
+        assertEquals("one\n## two\nthree", apply(source, setHeading(source, TextRange(5), 2)))
     }
 
     @Test
@@ -166,7 +155,7 @@ class MarkdownEditsTest {
     @Test
     fun `the cursor keeps its place in the text when a marker is added`() {
         val source = "alpha"
-        val edit = cycleHeading(source, TextRange(3))
+        val edit = setHeading(source, TextRange(3), 2)
         assertEquals(TextRange(6), edit.selection)
     }
 
@@ -180,29 +169,143 @@ class MarkdownEditsTest {
     @Test
     fun `active formats read the line and the run under the cursor`() {
         val source = "## Standup\n- **bold** item"
-        assertTrue(activeFormats(source, TextRange(4)).heading)
         assertEquals(2, activeFormats(source, TextRange(4)).headingLevel)
         assertTrue(activeFormats(source, TextRange(16)).bullet)
-        assertTrue(activeFormats(source, TextRange(16)).bold)
-        assertTrue(!activeFormats(source, TextRange(16)).heading)
+        assertTrue(Emphasis.Bold in activeFormats(source, TextRange(16)).emphasis)
         assertEquals(null, activeFormats(source, TextRange(16)).headingLevel)
     }
 
     @Test
     fun `an empty pair reads as on, so the control does not claim to be off and then remove it`() {
-        assertTrue(activeFormats("a **** b", TextRange(4)).bold)
-        assertTrue(activeFormats("a __ b", TextRange(3)).italic)
-        assertTrue(!activeFormats("a **** b", TextRange(3)).bold)
+        assertTrue(Emphasis.Bold in activeFormats("a **** b", TextRange(4)).emphasis)
+        assertTrue(Emphasis.Italic in activeFormats("a __ b", TextRange(3)).emphasis)
+        assertTrue(Emphasis.Bold !in activeFormats("a **** b", TextRange(3)).emphasis)
     }
 
     @Test
     fun `applying then reversing every block control restores the source`() {
         val source = "alpha\nbeta"
         val selection = TextRange(0, source.length)
-        listOf(BlockKind.Bullet, BlockKind.Numbered).forEach { kind ->
+        listOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task).forEach { kind ->
             val once = apply(source, toggleBlock(source, selection, kind))
             val twice = apply(once, toggleBlock(once, TextRange(0, once.length), kind))
             assertEquals(source, twice)
         }
+    }
+
+    @Test
+    fun `a checklist writes an empty box and takes it away again`() {
+        val source = "buy milk"
+        val once = apply(source, toggleBlock(source, TextRange(2), BlockKind.Task))
+        assertEquals("- [ ] buy milk", once)
+        assertEquals(source, apply(once, toggleBlock(once, TextRange(8), BlockKind.Task)))
+    }
+
+    @Test
+    fun `a ticked box is still a checklist, so pressing the control clears it`() {
+        val source = "- [x] buy milk"
+        assertEquals("buy milk", apply(source, toggleBlock(source, TextRange(8), BlockKind.Task)))
+    }
+
+    @Test
+    fun `indent moves the line and keeps whatever marker it had`() {
+        val source = "- alpha"
+        val once = apply(source, indentLines(source, TextRange(4), increase = true))
+        assertEquals("  - alpha", once)
+        assertEquals(source, apply(once, indentLines(once, TextRange(6), increase = false)))
+    }
+
+    @Test
+    fun `outdent on a line with nothing to remove leaves the text alone`() {
+        val source = "alpha\nbeta"
+        assertEquals(source, apply(source, indentLines(source, TextRange(0, source.length), increase = false)))
+    }
+
+    @Test
+    fun `indent applies to every line the selection touches`() {
+        val source = "alpha\nbeta"
+        assertEquals(
+            "  alpha\n  beta",
+            apply(source, indentLines(source, TextRange(0, source.length), increase = true)),
+        )
+    }
+
+    @Test
+    fun `a marker written on an indented line does not lose the indentation`() {
+        val source = "  alpha"
+        assertEquals("  ## alpha", apply(source, setHeading(source, TextRange(4), 2)))
+        assertEquals("  - alpha", apply(source, toggleBlock(source, TextRange(4), BlockKind.Bullet)))
+    }
+
+    @Test
+    fun `a code block fences the selection and unfences it again`() {
+        val source = "val x = 1"
+        val once = apply(source, toggleCodeBlock(source, TextRange(0, source.length)))
+        assertEquals("```\nval x = 1\n```", once)
+        assertEquals(source, apply(once, toggleCodeBlock(once, TextRange(6))))
+    }
+
+    @Test
+    fun `unfencing from any line inside the block takes the whole block apart`() {
+        val source = "before\n```\none\ntwo\n```\nafter"
+        // The cursor sits on the second line of code, not on a fence.
+        assertEquals("before\none\ntwo\nafter", apply(source, toggleCodeBlock(source, TextRange(19))))
+    }
+
+    @Test
+    fun `an unterminated fence never deletes transcript lines`() {
+        val source = "```\none\ntwo"
+
+        assertEquals(source, apply(source, toggleCodeBlock(source, TextRange(10))))
+    }
+
+    @Test
+    fun `unfencing preserves user authored trailing blank lines`() {
+        val source = "```\none\n\n```"
+
+        assertEquals("one\n", apply(source, toggleCodeBlock(source, TextRange(5))))
+    }
+
+    @Test
+    fun `adjacent fenced blocks are unfenced one pair at a time`() {
+        val source = "```\none\n```\n```\ntwo\n```"
+
+        assertEquals("one\n```\ntwo\n```", apply(source, toggleCodeBlock(source, TextRange(5))))
+        assertEquals("```\none\n```\ntwo", apply(source, toggleCodeBlock(source, TextRange(17))))
+    }
+
+    @Test
+    fun `code wrapping chooses a fence longer than backticks in the body`() {
+        val source = "alpha\n```\nomega"
+        val fenced = apply(source, toggleCodeBlock(source, TextRange(0, source.length)))
+
+        assertEquals("````\nalpha\n```\nomega\n````", fenced)
+        assertEquals(source, apply(fenced, toggleCodeBlock(fenced, TextRange(7))))
+    }
+
+    @Test
+    fun `every inline control round-trips`() {
+        val source = "run Kubernetes now"
+        listOf(Emphasis.Highlight, Emphasis.Strikethrough, Emphasis.Code).forEach { emphasis ->
+            val once = apply(source, toggleEmphasis(source, TextRange(6), emphasis))
+            val marker = emphasis.marker
+            assertEquals("run ${marker}Kubernetes$marker now", once)
+            assertEquals(source, apply(once, toggleEmphasis(once, TextRange(9), emphasis)))
+        }
+    }
+
+    @Test
+    fun `a link wraps the selection and puts the address beside it`() {
+        val source = "see the docs"
+        val edit = insertLink(TextRange(8, 12), "the docs", "https://scribekey.app")
+        assertEquals("see the [the docs](https://scribekey.app)", apply(source, edit))
+    }
+
+    @Test
+    fun `a link with no text falls back to the address, which is at least clickable`() {
+        assertEquals(
+            "[https://scribekey.app](https://scribekey.app)",
+            apply("", insertLink(TextRange(0), "", "https://scribekey.app")),
+        )
     }
 }

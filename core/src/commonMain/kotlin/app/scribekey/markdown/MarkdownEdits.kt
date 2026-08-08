@@ -20,32 +20,12 @@ internal data class TextEdit(
 }
 
 /**
- * The next heading state for the paragraph holding the cursor.
+ * The paragraph holding the cursor at exactly [level], whatever it reads as now.
  *
- * Body text goes to [DEFAULT_HEADING_LEVEL], each further press walks one step down [HEADING_CYCLE],
- * and the step past its end returns the line to body text — so the control still needs no separate
- * "remove formatting" command, it just takes one more press to get there.
- *
- * A level the cycle does not contain — H1 chosen deliberately from the level picker, or an `####`
- * a rewriting prompt wrote — turns off in one press rather than being demoted into the cycle. A
- * size someone picked on purpose is not a step in a walk.
- */
-internal fun cycleHeading(source: String, selection: TextRange): TextEdit {
-    val line = parseMarkdown(source).lineAt(selection.min)
-    val step = HEADING_CYCLE.indexOf(line.level)
-    val next = when {
-        line.kind != BlockKind.Heading -> DEFAULT_HEADING_LEVEL
-        // Not a step in the walk, so the next press ends the heading rather than joining the walk
-        // at its start — which is what an unguarded `indexOf` + 1 would do with its -1.
-        step < 0 -> null
-        else -> HEADING_CYCLE.getOrNull(step + 1)
-    }
-    return headingEdit(source, selection, next)
-}
-
-/**
- * The paragraph holding the cursor at exactly [level], whatever it reads as now. This is what the
- * level picker writes, so picking the level a line already has is a no-op rather than a toggle.
+ * Heading is the one control that opens a menu rather than toggling, so this is what every press of
+ * it eventually calls. Picking the level a line already has is a no-op rather than a toggle: the
+ * menu says which level is set, so pressing that row again meaning "remove it" would contradict the
+ * tick beside it. *No heading* is the row for that.
  */
 internal fun setHeading(source: String, selection: TextRange, level: Int): TextEdit =
     headingEdit(source, selection, level)
@@ -55,14 +35,16 @@ internal fun clearBlock(source: String, selection: TextRange): TextEdit =
     headingEdit(source, selection, level = null)
 
 /**
- * Replacing `start..markerEnd` rather than inserting at `start` is what makes heading, bullets and
- * numbers mutually exclusive without a case per pair: whatever marker the line had goes with it.
+ * Replacing `start..markerEnd` rather than inserting at `start` is what makes heading, bullets,
+ * numbers and checkboxes mutually exclusive without a case per pair: whatever marker the line had
+ * goes with it.
  *
  * @param level the heading level to write, or null for body text.
  */
 private fun headingEdit(source: String, selection: TextRange, level: Int?): TextEdit {
     val line = parseMarkdown(source).lineAt(selection.min)
-    val marker = level?.let { blockMarker(BlockKind.Heading, it) }.orEmpty()
+    val indent = source.substring(line.start, line.start + line.indent)
+    val marker = indent + level?.let { blockMarker(BlockKind.Heading, it) }.orEmpty()
     return TextEdit(
         start = line.start,
         end = line.markerEnd,
@@ -72,15 +54,16 @@ private fun headingEdit(source: String, selection: TextRange, level: Int?): Text
 }
 
 /**
- * Bullets or numbers over every line the selection touches, or the one line under a collapsed
- * cursor. Applying the kind a block already has removes it.
+ * Bullets, numbers or checkboxes over every line the selection touches, or the one line under a
+ * collapsed cursor. Applying the kind a block already has removes it.
  */
 internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind): TextEdit {
     val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
     val removing = lines.all { it.kind == kind }
     var ordinal = 1
     val swaps = lines.map { line ->
-        val marker = if (removing) "" else blockMarker(kind, ordinal++)
+        val indent = source.substring(line.start, line.start + line.indent)
+        val marker = if (removing) indent else indent + blockMarker(kind, ordinal++)
         MarkerSwap(line, marker.length, marker)
     }
     return TextEdit(
@@ -92,18 +75,123 @@ internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind):
 }
 
 /**
+ * One step of indentation on or off every line the selection touches.
+ *
+ * Indentation is separate from the block marker, so this moves a bullet without turning it into
+ * something else, and it works on body text — which is what makes it usable for a hanging paragraph
+ * as well as for a nested list. Outdenting a line with nothing to remove leaves it alone rather
+ * than eating the first characters of its text.
+ */
+internal fun indentLines(source: String, selection: TextRange, increase: Boolean): TextEdit {
+    val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
+    val deltas = lines.map { line ->
+        if (increase) INDENT.length else -minOf(line.indent, INDENT.length)
+    }
+    val replacement = lines.mapIndexed { index, line ->
+        val text = source.substring(line.start, line.end)
+        if (increase) INDENT + text else text.drop(-deltas[index])
+    }
+    return TextEdit(
+        start = lines.first().start,
+        end = lines.last().end,
+        replacement = replacement.joinToString("\n"),
+        selection = TextRange(
+            shifted(selection.min, lines, deltas),
+            shifted(selection.max, lines, deltas),
+        ),
+    )
+}
+
+/**
+ * Fences around every line the selection touches, or the fences taken back off when it is already
+ * inside a pair.
+ *
+ * A fenced block is the one construct here that is not a line prefix, so it cannot ride on the
+ * marker-swap machinery above: it adds and removes whole lines. Unwrapping uses the parser's paired
+ * fence boundaries, so adjacent blocks and shorter literal backtick runs stay independent.
+ */
+internal fun toggleCodeBlock(source: String, selection: TextRange): TextEdit {
+    val document = parseMarkdown(source)
+    val lines = document.linesIn(selection.min, selection.max)
+    val fenced = fenceRun(document.lines, lines.first())
+    if (fenced != null) {
+        val inner = source.substring(fenced.first().end + 1, fenced.last().start).removeSuffix("\n")
+        return TextEdit(
+            start = fenced.first().start,
+            end = fenced.last().end,
+            replacement = inner,
+            selection = TextRange(fenced.first().start, fenced.first().start + inner.length),
+        )
+    }
+    return if (lines.first().kind == BlockKind.Code) {
+        TextEdit(
+            start = selection.min,
+            end = selection.min,
+            replacement = "",
+            selection = selection,
+        )
+    } else {
+        val body = source.substring(lines.first().start, lines.last().end)
+        val fence = codeFenceFor(body)
+        val wrapped = "$fence\n$body\n$fence"
+        TextEdit(
+            start = lines.first().start,
+            end = lines.last().end,
+            replacement = wrapped,
+            // Inside the fence, where the next keystroke belongs — the fences themselves are not text
+            // anybody wants the cursor parked in.
+            selection = TextRange(lines.first().start + fence.length + 1),
+        )
+    }
+}
+
+/**
+ * The whole fenced block [line] sits in, opening and closing fence included, or null when it is not
+ * in one. An unterminated fence has no closing line and is left alone: removing half a pair would
+ * turn the rest of the transcript into code.
+ */
+private fun fenceRun(lines: List<MarkdownLine>, line: MarkdownLine): List<MarkdownLine>? {
+    val selected = lines.indexOf(line)
+    val pair = if (line.kind == BlockKind.Code) {
+        lines.indices
+            .filter { index -> lines[index].level >= CODE_FENCE.length }
+            .chunked(2)
+            .firstOrNull { bounds ->
+                bounds.size == 2 &&
+                    selected in bounds.first()..bounds.last() &&
+                    bounds.last() - bounds.first() + 1 >= MINIMUM_FENCED_LINES
+            }
+    } else {
+        null
+    }
+    return pair?.let { lines.subList(it.first(), it.last() + 1) }
+}
+
+private fun codeFenceFor(body: String): String {
+    val longest = Regex("(?m)^[ \\t]*(`{3,})")
+        .findAll(body)
+        .maxOfOrNull { it.groupValues[1].length }
+        ?: 0
+    return "`".repeat(maxOf(CODE_FENCE.length, longest + 1))
+}
+
+/** An opening fence, a closing fence, and at least one line between them. */
+private const val MINIMUM_FENCED_LINES = 3
+
+/**
  * Which controls read as on for the cursor's current position.
  *
  * @param headingLevel the level under the cursor, or null when the line is not a heading. The
- *   picker marks it, so a line the cycle wrote and one the picker wrote report the same way.
+ *   picker marks it, so the control can show which size is set rather than only that one is.
+ * @param emphasis every inline format the cursor is inside.
  */
 internal data class ActiveFormats(
-    val heading: Boolean = false,
     val headingLevel: Int? = null,
-    val bold: Boolean = false,
-    val italic: Boolean = false,
+    val emphasis: Set<Emphasis> = emptySet(),
     val bullet: Boolean = false,
     val numbered: Boolean = false,
+    val task: Boolean = false,
+    val codeBlock: Boolean = false,
 )
 
 /**
@@ -116,19 +204,20 @@ internal data class ActiveFormats(
 internal fun activeFormats(source: String, selection: TextRange): ActiveFormats {
     val document = parseMarkdown(source)
     val lines = document.linesIn(selection.min, selection.max)
-    val emphasis = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
+    val inside = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
     val heading = lines.all { it.kind == BlockKind.Heading }
     return ActiveFormats(
-        heading = heading,
         headingLevel = lines.map { it.level }.distinct().singleOrNull()?.takeIf { heading },
         // An empty pair reads as on for the same reason pressing again removes it: what the cursor
         // sits in is the format the next keystroke gets, whether or not a character is there yet.
-        bold = emphasis.any { it.emphasis == Emphasis.Bold } ||
-            emptyEmphasisAt(source, selection, BOLD_MARKER) != null,
-        italic = emphasis.any { it.emphasis == Emphasis.Italic } ||
-            emptyEmphasisAt(source, selection, ITALIC_MARKER) != null,
+        emphasis = Emphasis.entries.filterTo(mutableSetOf()) { emphasis ->
+            inside.any { it.emphasis == emphasis } ||
+                emptyEmphasisAt(source, selection, emphasis.marker) != null
+        },
         bullet = lines.all { it.kind == BlockKind.Bullet },
         numbered = lines.all { it.kind == BlockKind.Numbered },
+        task = lines.all { it.kind == BlockKind.Task },
+        codeBlock = lines.all { it.kind == BlockKind.Code },
     )
 }
 
@@ -154,4 +243,22 @@ private fun remapped(selection: TextRange, swaps: List<MarkerSwap>): TextRange {
         return offset + shift
     }
     return TextRange(map(selection.min), map(selection.max))
+}
+
+/**
+ * Where an offset ends up once each of [lines] has grown or shrunk at its start by [deltas].
+ *
+ * Only the line's own opening changes length, so an offset inside a line moves by that line's delta
+ * plus everything removed above it — clamped to the line's new start, which is where a cursor
+ * parked in whitespace that just went away has to land.
+ */
+private fun shifted(offset: Int, lines: List<MarkdownLine>, deltas: List<Int>): Int {
+    var shift = 0
+    lines.forEachIndexed { index, line ->
+        if (offset <= line.end) {
+            return (offset + shift + deltas[index]).coerceAtLeast(line.start + shift)
+        }
+        shift += deltas[index]
+    }
+    return offset + shift
 }

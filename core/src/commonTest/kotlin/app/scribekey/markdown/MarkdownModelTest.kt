@@ -116,4 +116,56 @@ class MarkdownModelTest {
         assertEquals(0, parseMarkdown(source).lineAt(2).start)
         assertEquals(6, parseMarkdown(source).lineAt(8).start)
     }
+
+
+    @Test
+    fun `a checkbox is a task, ticked or not`() {
+        listOf("- [ ] todo" to false, "- [x] done" to true, "- [X] done" to true).forEach { (source, ticked) ->
+            val line = parseMarkdown(source).lines.single()
+            assertEquals(BlockKind.Task, line.kind)
+            assertEquals(ticked, line.checked)
+            assertEquals(6, line.markerEnd)
+        }
+    }
+
+    @Test
+    fun `indentation is counted, and the marker starts after it`() {
+        val line = parseMarkdown("    - alpha").lines.single()
+        assertEquals(BlockKind.Bullet, line.kind)
+        assertEquals(4, line.indent)
+        assertEquals(6, line.markerEnd)
+    }
+
+    @Test
+    fun `an indented body line puts markerEnd past its indentation`() {
+        val line = parseMarkdown("  plain").lines.single()
+        assertEquals(BlockKind.Body, line.kind)
+        assertEquals(2, line.markerEnd - line.start)
+    }
+
+    @Test
+    fun `a fence and everything between one pair is code`() {
+        val lines = parseMarkdown("before\n```\nval x = 1\n```\nafter").lines
+        assertEquals(
+            listOf(BlockKind.Body, BlockKind.Code, BlockKind.Code, BlockKind.Code, BlockKind.Body),
+            lines.map { it.kind },
+        )
+    }
+
+    @Test
+    fun `nothing inside a fenced block is parsed as emphasis`() {
+        assertTrue(parseMarkdown("```\n**not bold**\n```").inline.isEmpty())
+    }
+
+    @Test
+    fun `nothing inside inline code is parsed as emphasis either`() {
+        val document = parseMarkdown("run `a **b** c` now")
+        assertEquals(listOf(Emphasis.Code), document.inline.map { it.emphasis })
+    }
+
+    @Test
+    fun `highlight and strikethrough are recognised`() {
+        val document = parseMarkdown("==marked== and ~~gone~~")
+        assertEquals(listOf(Emphasis.Highlight, Emphasis.Strikethrough), document.inline.map { it.emphasis })
+    }
 }

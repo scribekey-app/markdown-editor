@@ -1,14 +1,14 @@
-// Bold and italic, which are ranges rather than lines. Split from the block edits in
-// MarkdownEdits.kt because the two have nothing to say to each other: a heading or a bullet is a
-// line prefix the whole line agrees on, while emphasis is a pair of delimiters around whatever the
-// cursor happens to be touching.
+// Bold, italic, highlight, strikethrough, inline code and links — all ranges rather than lines.
+// Split from the block edits in MarkdownEdits.kt because the two have nothing to say to each other:
+// a heading or a bullet is a line prefix the whole line agrees on, while emphasis is a pair of
+// delimiters around whatever the cursor happens to be touching.
 
 package app.scribekey.ui.home.editor
 
 import androidx.compose.ui.text.TextRange
 
 /**
- * Bold or italic over the selection, or over the word under a collapsed cursor.
+ * One inline format over the selection, or over the word under a collapsed cursor.
  *
  * Unwrapping is decided by the parser rather than by looking for delimiters around the range, so
  * "is this already bold" has one answer shared with what the renderer draws. A cursor sitting in
@@ -16,7 +16,7 @@ import androidx.compose.ui.text.TextRange
  * is the insertion style the milestone asks for without needing a pending-style mechanism.
  */
 internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emphasis): TextEdit {
-    val marker = if (emphasis == Emphasis.Bold) BOLD_MARKER else ITALIC_MARKER
+    val marker = emphasis.marker
     val target = if (selection.collapsed) wordAt(source, selection.min) else selection
     val existing = parseMarkdown(source).inline.firstOrNull {
         it.emphasis == emphasis && target.min >= it.start && target.max <= it.end
@@ -37,6 +37,24 @@ internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emph
             selection = TextRange(emptyPair.min),
         )
     }
+}
+
+/**
+ * A markdown link over the selection.
+ *
+ * Unlike every other inline control this needs something the transcript does not contain, so it is
+ * the one that opens a dialog first and arrives here with both halves already answered. Empty text
+ * falls back to the address, because `[](https://…)` renders as nothing at all to click.
+ */
+internal fun insertLink(selection: TextRange, text: String, url: String): TextEdit {
+    val label = text.ifBlank { url }
+    val written = "[$label]($url)"
+    return TextEdit(
+        start = selection.min,
+        end = selection.max,
+        replacement = written,
+        selection = TextRange(selection.min + written.length),
+    )
 }
 
 private fun unwrapEmphasis(source: String, span: InlineSpan): TextEdit {
@@ -62,13 +80,12 @@ private fun wrapEmphasis(source: String, target: TextRange, marker: String): Tex
     return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret)
 }
 
-
 /**
  * The empty delimiter pair a collapsed cursor is sitting inside, delimiters included.
  *
- * Bold is checked before italic by the caller passing the marker, which matters for `**|**`: the
- * two characters either side of the cursor are asterisks, and italic is `_`, so the italic check
- * cannot claim the same pair.
+ * The caller passes one marker at a time and [Emphasis] is walked in declaration order, which
+ * matters for `**|**`: the two characters either side of the cursor are asterisks, and italic is
+ * `_`, so the italic check cannot claim the same pair.
  */
 internal fun emptyEmphasisAt(source: String, selection: TextRange, marker: String): TextRange? {
     val start = selection.min - marker.length
@@ -80,7 +97,6 @@ internal fun emptyEmphasisAt(source: String, selection: TextRange, marker: Strin
         source.startsWith(marker, selection.min)
     return if (wrapped) TextRange(start, end) else null
 }
-
 
 /** The word under [offset]. Collapsed when the cursor is not touching one. */
 private fun wordAt(source: String, offset: Int): TextRange {

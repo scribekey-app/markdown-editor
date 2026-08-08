@@ -29,7 +29,9 @@ import androidx.compose.ui.text.TextRange
  */
 internal fun listContinuation(before: CharSequence, caret: Int): TextEdit? {
     val line = parseMarkdown(before).lineAt(caret)
-    val inList = line.kind == BlockKind.Bullet || line.kind == BlockKind.Numbered
+    val inList = line.kind == BlockKind.Bullet ||
+        line.kind == BlockKind.Numbered ||
+        line.kind == BlockKind.Task
     // A cursor inside the marker itself is not in the item's text; enter there just breaks the line.
     if (!inList || caret < line.markerEnd) return null
     val prefix = before.subSequence(line.start, line.markerEnd).toString()
@@ -50,14 +52,18 @@ internal fun listContinuation(before: CharSequence, caret: Int): TextEdit? {
 }
 
 /**
- * Numbers are rewritten so the next item counts on; bullets keep the line's own character and
- * spacing, so a document written with `*` does not gain a stray `-` halfway down. Either way the
- * new item is indented like the one it came from.
+ * Numbers are rewritten so the next item counts on, and a checklist item always starts the next box
+ * empty — a ticked item does not mean the one after it is done. Bullets keep the line's own
+ * character and spacing, so a document written with `*` does not gain a stray `-` halfway down.
+ * Either way the new item is indented like the one it came from.
  */
-private fun continuationMarker(line: MarkdownLine, prefix: String): String = when (line.kind) {
-    BlockKind.Numbered ->
-        prefix.takeWhile { it == ' ' || it == '\t' } + blockMarker(BlockKind.Numbered, line.level + 1)
-    else -> prefix
+private fun continuationMarker(line: MarkdownLine, prefix: String): String {
+    val indent = prefix.takeWhile { it == ' ' || it == '\t' }
+    return when (line.kind) {
+        BlockKind.Numbered -> indent + blockMarker(BlockKind.Numbered, line.level + 1)
+        BlockKind.Task -> indent + blockMarker(BlockKind.Task, 0)
+        else -> prefix
+    }
 }
 
 /**

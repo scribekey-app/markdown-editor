@@ -1,0 +1,140 @@
+// What the transcript shows instead of its own markdown characters, and where every offset lands
+// once it does. Pure Kotlin, no Compose imports beyond TextRange, so the whole mapping is testable
+// without a composition — which matters more here than anywhere else in the editor, because an
+// offset this file gets wrong is an addStyle that throws and takes the field with it.
+
+package app.scribekey.ui.home.editor
+
+import androidx.compose.ui.text.TextRange
+
+/** One region of the source drawn as something else, or as nothing at all. */
+internal data class MarkerRewrite(val start: Int, val end: Int, val replacement: String)
+
+/** A bullet is drawn, not spelled. `- `, `* ` and `+ ` all come out as the same dot. */
+internal const val BULLET_GLYPH = "• "
+
+internal const val UNCHECKED_GLYPH = "☐ "
+
+internal const val CHECKED_GLYPH = "☑ "
+
+/**
+ * Which markers the transcript draws as symbols, given where the cursor is.
+ *
+ * **The line the cursor is on keeps its raw characters.** That is the whole rule. Markdown source is
+ * what is stored (ADR-0007) and what every export ships, so the characters have to stay reachable —
+ * and they are reachable at exactly the moment anyone wants them, which is when the cursor is in
+ * that line. Everywhere else a checklist looks like a checklist and a bullet looks like a bullet.
+ *
+ * Numbers are left alone: `3.` is already the symbol it stands for, and replacing it with anything
+ * loses the number. Fences are left alone for a different reason — hiding a whole line rather than
+ * a prefix would leave a blank one behind, and the monospaced band already says what the block is.
+ */
+internal fun markerRewrites(source: CharSequence, selection: TextRange): List<MarkerRewrite> {
+    val document = parseMarkdown(source)
+    val editing = document.linesIn(selection.min, selection.max).toSet()
+    val blocks = document.lines.filterNot { it in editing }.mapNotNull { line ->
+        val indent = source.subSequence(line.start, line.start + line.indent).toString()
+        val glyph = when (line.kind) {
+            BlockKind.Heading -> ""
+            BlockKind.Bullet -> BULLET_GLYPH
+            BlockKind.Task -> if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH
+            BlockKind.Body, BlockKind.Numbered, BlockKind.Code -> return@mapNotNull null
+        }
+        MarkerRewrite(line.start, line.markerEnd, indent + glyph)
+    }
+    val delimiters = document.inline
+        .filterNot { span -> editing.any { span.start >= it.start && span.start <= it.end } }
+        .flatMap {
+            listOf(
+                MarkerRewrite(it.start, it.start + it.markerLength, ""),
+                MarkerRewrite(it.end - it.markerLength, it.end, ""),
+            )
+        }
+    return (blocks + delimiters).sortedBy { it.start }
+}
+
+/** A tap on a drawn task glyph mapped back to the one source character that stores its state. */
+internal fun taskToggleAtDrawnOffset(
+    source: String,
+    selection: TextRange,
+    drawnOffset: Int,
+): TextEdit? {
+    var shift = 0
+    val taskRewrite = markerRewrites(source, selection).firstOrNull { rewrite ->
+        val drawnStart = rewrite.start + shift
+        val drawnEnd = drawnStart + rewrite.replacement.length
+        val glyph = when {
+            rewrite.replacement.endsWith(UNCHECKED_GLYPH) -> UNCHECKED_GLYPH
+            rewrite.replacement.endsWith(CHECKED_GLYPH) -> CHECKED_GLYPH
+            else -> ""
+        }
+        val hit = glyph.isNotEmpty() && drawnOffset in (drawnEnd - glyph.length) until drawnEnd
+        shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
+        hit
+    }
+    val line = taskRewrite?.let { parseMarkdown(source).lineAt(it.start) }
+    val box = line?.let { taskBoxIndex(source, it) }
+    return if (line == null || box == null) {
+        null
+    } else {
+        TextEdit(
+            start = box + 1,
+            end = box + 2,
+            replacement = if (line.checked) " " else "x",
+            selection = selection,
+        )
+    }
+}
+
+internal fun taskToggleAtSourceOffset(source: String, offset: Int, selection: TextRange): TextEdit? {
+    val line = parseMarkdown(source).lineAt(offset)
+    val box = taskBoxIndex(source, line) ?: return null
+    return TextEdit(box + 1, box + 2, if (line.checked) " " else "x", selection)
+}
+
+internal fun taskToggleOnRelease(
+    downSource: String,
+    downEdit: TextEdit,
+    currentSource: String,
+    selection: TextRange,
+    drawnOffset: Int,
+): TextEdit? = if (currentSource == downSource) {
+    taskToggleAtDrawnOffset(currentSource, selection, drawnOffset).takeIf { it == downEdit }
+} else {
+    null
+}
+
+private fun taskBoxIndex(source: String, line: MarkdownLine): Int? =
+    source.indexOf('[', startIndex = line.start)
+        .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
+
+/**
+ * Source offsets to drawn offsets, once every rewrite has been applied.
+ *
+ * [rewrites] must be sorted and must not overlap, which is what [markerRewrites] produces: a block
+ * marker ends where the line's text begins, and inline delimiters live inside that text.
+ *
+ * An offset *inside* a region being replaced has nowhere of its own to go and lands at the end of
+ * whatever replaced it. That is what collapses a hidden delimiter's own dim style to zero length so
+ * it can be dropped, rather than leaving a style claiming characters that are no longer drawn.
+ */
+internal class MarkerOffsets(private val rewrites: List<MarkerRewrite>) {
+
+    /** How much longer or shorter the drawn text is than the source. */
+    val delta: Int = rewrites.sumOf { it.replacement.length - (it.end - it.start) }
+
+    fun map(offset: Int): Int {
+        var shift = 0
+        val landed = rewrites.firstNotNullOfOrNull { rewrite ->
+            when {
+                offset >= rewrite.end -> {
+                    shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
+                    null
+                }
+                offset > rewrite.start -> rewrite.start + shift + rewrite.replacement.length
+                else -> offset + shift
+            }
+        }
+        return landed ?: (offset + shift)
+    }
+}
