@@ -83,8 +83,25 @@ private val ITALIC = Regex("""(?<![\w_])_([^_\n]+)_(?![\w_])""")
 internal const val BOLD_MARKER = "**"
 internal const val ITALIC_MARKER = "_"
 
-/** The heading the toolbar writes. H1 is usually the document title, so the control starts at H2. */
+/** The heading the toolbar writes first. H1 is usually the document title, so the control starts at H2. */
 internal const val DEFAULT_HEADING_LEVEL = 2
+
+/**
+ * What repeated presses of the heading control walk through: H2, then H3, then body text.
+ *
+ * H1 is offered by the level picker and not by the cycle. A session already has a title above the
+ * transcript, so a document-title heading is a deliberate choice rather than the next step in a
+ * walk — and keeping the cycle at two sizes means body text is always two presses away.
+ */
+internal val HEADING_CYCLE = listOf(DEFAULT_HEADING_LEVEL, SMALL_HEADING_LEVEL)
+
+/** Every level the picker offers, largest first. The styler renders three tiers; these are them. */
+internal val HEADING_LEVELS = listOf(TITLE_HEADING_LEVEL, DEFAULT_HEADING_LEVEL, SMALL_HEADING_LEVEL)
+
+/** The document-title size. Offered by the picker, kept out of the cycle. */
+private const val TITLE_HEADING_LEVEL = 1
+
+private const val SMALL_HEADING_LEVEL = 3
 
 private const val MAX_HEADING_LEVEL = 6
 

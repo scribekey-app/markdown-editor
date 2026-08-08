@@ -17,26 +17,45 @@ class MarkdownEditsTest {
     @Test
     fun `heading applies to the paragraph under a collapsed cursor`() {
         val source = "Standup notes"
-        val edit = toggleHeading(source, TextRange(4))
+        val edit = cycleHeading(source, TextRange(4))
         assertEquals("## Standup notes", apply(source, edit))
     }
 
     @Test
-    fun `heading toggles back to body text`() {
-        val source = "## Standup notes"
-        assertEquals("Standup notes", apply(source, toggleHeading(source, TextRange(6))))
+    fun `pressing heading walks the sizes and then returns to body text`() {
+        val body = "Standup notes"
+        val h2 = apply(body, cycleHeading(body, TextRange(4)))
+        assertEquals("## Standup notes", h2)
+        val h3 = apply(h2, cycleHeading(h2, TextRange(6)))
+        assertEquals("### Standup notes", h3)
+        assertEquals(body, apply(h3, cycleHeading(h3, TextRange(6))))
+    }
+
+    @Test
+    fun `a size the cycle does not contain turns off in one press`() {
+        // H1 comes from the picker and `####` from a rewriting prompt. Neither is a step in the
+        // walk, so pressing on one ends the heading rather than demoting it.
+        assertEquals("Standup", apply("# Standup", cycleHeading("# Standup", TextRange(4))))
+        assertEquals("Standup", apply("#### Standup", cycleHeading("#### Standup", TextRange(7))))
+    }
+
+    @Test
+    fun `the picker writes the level it names, whatever the line reads as now`() {
+        assertEquals("# Standup", apply("### Standup", setHeading("### Standup", TextRange(6), 1)))
+        assertEquals("### Standup", apply("Standup", setHeading("Standup", TextRange(2), 3)))
+        assertEquals("Standup", apply("# Standup", clearBlock("# Standup", TextRange(4))))
     }
 
     @Test
     fun `heading replaces a bullet marker rather than stacking on it`() {
         val source = "- Standup notes"
-        assertEquals("## Standup notes", apply(source, toggleHeading(source, TextRange(5))))
+        assertEquals("## Standup notes", apply(source, cycleHeading(source, TextRange(5))))
     }
 
     @Test
     fun `heading only touches the cursor's own line`() {
         val source = "one\ntwo\nthree"
-        assertEquals("one\n## two\nthree", apply(source, toggleHeading(source, TextRange(5))))
+        assertEquals("one\n## two\nthree", apply(source, cycleHeading(source, TextRange(5))))
     }
 
     @Test
@@ -117,16 +136,44 @@ class MarkdownEditsTest {
     }
 
     @Test
+    fun `pressing bold twice on an empty cursor leaves the text as it started`() {
+        // The pair the first press writes is not a run the parser can see, so without a case of its
+        // own the second press writes a second pair and the third writes a third.
+        val source = "a  b"
+        val first = toggleEmphasis(source, TextRange(2), Emphasis.Bold)
+        val once = apply(source, first)
+        assertEquals("a **** b", once)
+        assertEquals(source, apply(once, toggleEmphasis(once, first.selection, Emphasis.Bold)))
+    }
+
+    @Test
+    fun `pressing italic twice on an empty cursor leaves the text as it started`() {
+        val source = "a  b"
+        val first = toggleEmphasis(source, TextRange(2), Emphasis.Italic)
+        val once = apply(source, first)
+        assertEquals("a __ b", once)
+        assertEquals(source, apply(once, toggleEmphasis(once, first.selection, Emphasis.Italic)))
+    }
+
+    @Test
+    fun `a cursor between two adjacent runs still unwraps the one it is touching`() {
+        // Both characters either side are asterisks, which is what an empty pair looks like too.
+        // The parser is asked first, so this unwraps a run rather than fusing the two.
+        val source = "**one****two**"
+        assertEquals("one**two**", apply(source, toggleEmphasis(source, TextRange(7), Emphasis.Bold)))
+    }
+
+    @Test
     fun `the cursor keeps its place in the text when a marker is added`() {
         val source = "alpha"
-        val edit = toggleHeading(source, TextRange(3))
+        val edit = cycleHeading(source, TextRange(3))
         assertEquals(TextRange(6), edit.selection)
     }
 
     @Test
     fun `a cursor inside a marker being removed lands at the start of the text`() {
         val source = "## alpha"
-        val edit = toggleHeading(source, TextRange(1))
+        val edit = clearBlock(source, TextRange(1))
         assertEquals(TextRange(0), edit.selection)
     }
 
@@ -134,9 +181,18 @@ class MarkdownEditsTest {
     fun `active formats read the line and the run under the cursor`() {
         val source = "## Standup\n- **bold** item"
         assertTrue(activeFormats(source, TextRange(4)).heading)
+        assertEquals(2, activeFormats(source, TextRange(4)).headingLevel)
         assertTrue(activeFormats(source, TextRange(16)).bullet)
         assertTrue(activeFormats(source, TextRange(16)).bold)
         assertTrue(!activeFormats(source, TextRange(16)).heading)
+        assertEquals(null, activeFormats(source, TextRange(16)).headingLevel)
+    }
+
+    @Test
+    fun `an empty pair reads as on, so the control does not claim to be off and then remove it`() {
+        assertTrue(activeFormats("a **** b", TextRange(4)).bold)
+        assertTrue(activeFormats("a __ b", TextRange(3)).italic)
+        assertTrue(!activeFormats("a **** b", TextRange(3)).bold)
     }
 
     @Test

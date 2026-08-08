@@ -20,19 +20,49 @@ internal data class TextEdit(
 }
 
 /**
- * Heading on the paragraph holding the cursor. Pressing it on a heading returns the line to body
- * text — there is no separate "remove formatting" command.
+ * The next heading state for the paragraph holding the cursor.
  *
+ * Body text goes to [DEFAULT_HEADING_LEVEL], each further press walks one step down [HEADING_CYCLE],
+ * and the step past its end returns the line to body text — so the control still needs no separate
+ * "remove formatting" command, it just takes one more press to get there.
+ *
+ * A level the cycle does not contain — H1 chosen deliberately from the level picker, or an `####`
+ * a rewriting prompt wrote — turns off in one press rather than being demoted into the cycle. A
+ * size someone picked on purpose is not a step in a walk.
+ */
+internal fun cycleHeading(source: String, selection: TextRange): TextEdit {
+    val line = parseMarkdown(source).lineAt(selection.min)
+    val step = HEADING_CYCLE.indexOf(line.level)
+    val next = when {
+        line.kind != BlockKind.Heading -> DEFAULT_HEADING_LEVEL
+        // Not a step in the walk, so the next press ends the heading rather than joining the walk
+        // at its start — which is what an unguarded `indexOf` + 1 would do with its -1.
+        step < 0 -> null
+        else -> HEADING_CYCLE.getOrNull(step + 1)
+    }
+    return headingEdit(source, selection, next)
+}
+
+/**
+ * The paragraph holding the cursor at exactly [level], whatever it reads as now. This is what the
+ * level picker writes, so picking the level a line already has is a no-op rather than a toggle.
+ */
+internal fun setHeading(source: String, selection: TextRange, level: Int): TextEdit =
+    headingEdit(source, selection, level)
+
+/** The paragraph holding the cursor as body text, whatever marker it carries now. */
+internal fun clearBlock(source: String, selection: TextRange): TextEdit =
+    headingEdit(source, selection, level = null)
+
+/**
  * Replacing `start..markerEnd` rather than inserting at `start` is what makes heading, bullets and
  * numbers mutually exclusive without a case per pair: whatever marker the line had goes with it.
+ *
+ * @param level the heading level to write, or null for body text.
  */
-internal fun toggleHeading(
-    source: String,
-    selection: TextRange,
-    level: Int = DEFAULT_HEADING_LEVEL,
-): TextEdit {
+private fun headingEdit(source: String, selection: TextRange, level: Int?): TextEdit {
     val line = parseMarkdown(source).lineAt(selection.min)
-    val marker = if (line.kind == BlockKind.Heading) "" else blockMarker(BlockKind.Heading, level)
+    val marker = level?.let { blockMarker(BlockKind.Heading, it) }.orEmpty()
     return TextEdit(
         start = line.start,
         end = line.markerEnd,
@@ -62,43 +92,14 @@ internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind):
 }
 
 /**
- * Bold or italic over the selection, or over the word under a collapsed cursor.
+ * Which controls read as on for the cursor's current position.
  *
- * Unwrapping is decided by the parser rather than by looking for delimiters around the range, so
- * "is this already bold" has one answer shared with what the renderer draws. A cursor sitting in
- * empty space with nothing to wrap writes the delimiters and parks the cursor between them, which
- * is the insertion style the milestone asks for without needing a pending-style mechanism.
+ * @param headingLevel the level under the cursor, or null when the line is not a heading. The
+ *   picker marks it, so a line the cycle wrote and one the picker wrote report the same way.
  */
-internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emphasis): TextEdit {
-    val marker = if (emphasis == Emphasis.Bold) BOLD_MARKER else ITALIC_MARKER
-    val target = if (selection.collapsed) wordAt(source, selection.min) else selection
-    val existing = parseMarkdown(source).inline.firstOrNull {
-        it.emphasis == emphasis && target.min >= it.start && target.max <= it.end
-    }
-    if (existing != null) {
-        val inner = source.substring(existing.start + existing.markerLength, existing.end - existing.markerLength)
-        return TextEdit(
-            start = existing.start,
-            end = existing.end,
-            replacement = inner,
-            selection = TextRange(existing.start, existing.start + inner.length),
-        )
-    }
-    val inner = source.substring(target.min, target.max)
-    val wrapped = marker + inner + marker
-    // An empty target is a cursor with no word under it: land between the delimiters so the next
-    // keystroke is emphasised, rather than leaving the cursor outside them where it would not be.
-    val caret = if (inner.isEmpty()) {
-        TextRange(target.min + marker.length)
-    } else {
-        TextRange(target.min, target.min + wrapped.length)
-    }
-    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret)
-}
-
-/** Which controls read as on for the cursor's current position. */
 internal data class ActiveFormats(
     val heading: Boolean = false,
+    val headingLevel: Int? = null,
     val bold: Boolean = false,
     val italic: Boolean = false,
     val bullet: Boolean = false,
@@ -116,10 +117,16 @@ internal fun activeFormats(source: String, selection: TextRange): ActiveFormats 
     val document = parseMarkdown(source)
     val lines = document.linesIn(selection.min, selection.max)
     val emphasis = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
+    val heading = lines.all { it.kind == BlockKind.Heading }
     return ActiveFormats(
-        heading = lines.all { it.kind == BlockKind.Heading },
-        bold = emphasis.any { it.emphasis == Emphasis.Bold },
-        italic = emphasis.any { it.emphasis == Emphasis.Italic },
+        heading = heading,
+        headingLevel = lines.map { it.level }.distinct().singleOrNull()?.takeIf { heading },
+        // An empty pair reads as on for the same reason pressing again removes it: what the cursor
+        // sits in is the format the next keystroke gets, whether or not a character is there yet.
+        bold = emphasis.any { it.emphasis == Emphasis.Bold } ||
+            emptyEmphasisAt(source, selection, BOLD_MARKER) != null,
+        italic = emphasis.any { it.emphasis == Emphasis.Italic } ||
+            emptyEmphasisAt(source, selection, ITALIC_MARKER) != null,
         bullet = lines.all { it.kind == BlockKind.Bullet },
         numbered = lines.all { it.kind == BlockKind.Numbered },
     )
@@ -148,14 +155,3 @@ private fun remapped(selection: TextRange, swaps: List<MarkerSwap>): TextRange {
     }
     return TextRange(map(selection.min), map(selection.max))
 }
-
-/** The word under [offset]. Collapsed when the cursor is not touching one. */
-private fun wordAt(source: String, offset: Int): TextRange {
-    var start = offset
-    while (start > 0 && source[start - 1].isEmphasisWordChar()) start--
-    var end = offset
-    while (end < source.length && source[end].isEmphasisWordChar()) end++
-    return TextRange(start, end)
-}
-
-private fun Char.isEmphasisWordChar(): Boolean = isLetterOrDigit() || this == '\'' || this == '’' || this == '-'
