@@ -20,19 +20,31 @@ internal data class TextEdit(
 }
 
 /**
- * Heading on the paragraph holding the cursor. Pressing it on a heading returns the line to body
- * text — there is no separate "remove formatting" command.
+ * The paragraph holding the cursor at exactly [level], whatever it reads as now.
  *
- * Replacing `start..markerEnd` rather than inserting at `start` is what makes heading, bullets and
- * numbers mutually exclusive without a case per pair: whatever marker the line had goes with it.
+ * Heading is the one control that opens a menu rather than toggling, so this is what every press of
+ * it eventually calls. Picking the level a line already has is a no-op rather than a toggle: the
+ * menu says which level is set, so pressing that row again meaning "remove it" would contradict the
+ * tick beside it. *No heading* is the row for that.
  */
-internal fun toggleHeading(
-    source: String,
-    selection: TextRange,
-    level: Int = DEFAULT_HEADING_LEVEL,
-): TextEdit {
+internal fun setHeading(source: String, selection: TextRange, level: Int): TextEdit =
+    headingEdit(source, selection, level)
+
+/** The paragraph holding the cursor as body text, whatever marker it carries now. */
+internal fun clearBlock(source: String, selection: TextRange): TextEdit =
+    headingEdit(source, selection, level = null)
+
+/**
+ * Replacing `start..markerEnd` rather than inserting at `start` is what makes heading, bullets,
+ * numbers and checkboxes mutually exclusive without a case per pair: whatever marker the line had
+ * goes with it.
+ *
+ * @param level the heading level to write, or null for body text.
+ */
+private fun headingEdit(source: String, selection: TextRange, level: Int?): TextEdit {
     val line = parseMarkdown(source).lineAt(selection.min)
-    val marker = if (line.kind == BlockKind.Heading) "" else blockMarker(BlockKind.Heading, level)
+    val indent = source.substring(line.start, line.start + line.indent)
+    val marker = indent + level?.let { blockMarker(BlockKind.Heading, it) }.orEmpty()
     return TextEdit(
         start = line.start,
         end = line.markerEnd,
@@ -42,15 +54,16 @@ internal fun toggleHeading(
 }
 
 /**
- * Bullets or numbers over every line the selection touches, or the one line under a collapsed
- * cursor. Applying the kind a block already has removes it.
+ * Bullets, numbers or checkboxes over every line the selection touches, or the one line under a
+ * collapsed cursor. Applying the kind a block already has removes it.
  */
 internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind): TextEdit {
     val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
     val removing = lines.all { it.kind == kind }
     var ordinal = 1
     val swaps = lines.map { line ->
-        val marker = if (removing) "" else blockMarker(kind, ordinal++)
+        val indent = source.substring(line.start, line.start + line.indent)
+        val marker = if (removing) indent else indent + blockMarker(kind, ordinal++)
         MarkerSwap(line, marker.length, marker)
     }
     return TextEdit(
@@ -62,47 +75,123 @@ internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind):
 }
 
 /**
- * Bold or italic over the selection, or over the word under a collapsed cursor.
+ * One step of indentation on or off every line the selection touches.
  *
- * Unwrapping is decided by the parser rather than by looking for delimiters around the range, so
- * "is this already bold" has one answer shared with what the renderer draws. A cursor sitting in
- * empty space with nothing to wrap writes the delimiters and parks the cursor between them, which
- * is the insertion style the milestone asks for without needing a pending-style mechanism.
+ * Indentation is separate from the block marker, so this moves a bullet without turning it into
+ * something else, and it works on body text — which is what makes it usable for a hanging paragraph
+ * as well as for a nested list. Outdenting a line with nothing to remove leaves it alone rather
+ * than eating the first characters of its text.
  */
-internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emphasis): TextEdit {
-    val marker = if (emphasis == Emphasis.Bold) BOLD_MARKER else ITALIC_MARKER
-    val target = if (selection.collapsed) wordAt(source, selection.min) else selection
-    val existing = parseMarkdown(source).inline.firstOrNull {
-        it.emphasis == emphasis && target.min >= it.start && target.max <= it.end
+internal fun indentLines(source: String, selection: TextRange, increase: Boolean): TextEdit {
+    val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
+    val deltas = lines.map { line ->
+        if (increase) INDENT.length else -minOf(line.indent, INDENT.length)
     }
-    if (existing != null) {
-        val inner = source.substring(existing.start + existing.markerLength, existing.end - existing.markerLength)
-        return TextEdit(
-            start = existing.start,
-            end = existing.end,
-            replacement = inner,
-            selection = TextRange(existing.start, existing.start + inner.length),
-        )
+    val replacement = lines.mapIndexed { index, line ->
+        val text = source.substring(line.start, line.end)
+        if (increase) INDENT + text else text.drop(-deltas[index])
     }
-    val inner = source.substring(target.min, target.max)
-    val wrapped = marker + inner + marker
-    // An empty target is a cursor with no word under it: land between the delimiters so the next
-    // keystroke is emphasised, rather than leaving the cursor outside them where it would not be.
-    val caret = if (inner.isEmpty()) {
-        TextRange(target.min + marker.length)
-    } else {
-        TextRange(target.min, target.min + wrapped.length)
-    }
-    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret)
+    return TextEdit(
+        start = lines.first().start,
+        end = lines.last().end,
+        replacement = replacement.joinToString("\n"),
+        selection = TextRange(
+            shifted(selection.min, lines, deltas),
+            shifted(selection.max, lines, deltas),
+        ),
+    )
 }
 
-/** Which controls read as on for the cursor's current position. */
+/**
+ * Fences around every line the selection touches, or the fences taken back off when it is already
+ * inside a pair.
+ *
+ * A fenced block is the one construct here that is not a line prefix, so it cannot ride on the
+ * marker-swap machinery above: it adds and removes whole lines. Unwrapping uses the parser's paired
+ * fence boundaries, so adjacent blocks and shorter literal backtick runs stay independent.
+ */
+internal fun toggleCodeBlock(source: String, selection: TextRange): TextEdit {
+    val document = parseMarkdown(source)
+    val lines = document.linesIn(selection.min, selection.max)
+    val fenced = fenceRun(document.lines, lines.first())
+    if (fenced != null) {
+        val inner = source.substring(fenced.first().end + 1, fenced.last().start).removeSuffix("\n")
+        return TextEdit(
+            start = fenced.first().start,
+            end = fenced.last().end,
+            replacement = inner,
+            selection = TextRange(fenced.first().start, fenced.first().start + inner.length),
+        )
+    }
+    return if (lines.first().kind == BlockKind.Code) {
+        TextEdit(
+            start = selection.min,
+            end = selection.min,
+            replacement = "",
+            selection = selection,
+        )
+    } else {
+        val body = source.substring(lines.first().start, lines.last().end)
+        val fence = codeFenceFor(body)
+        val wrapped = "$fence\n$body\n$fence"
+        TextEdit(
+            start = lines.first().start,
+            end = lines.last().end,
+            replacement = wrapped,
+            // Inside the fence, where the next keystroke belongs — the fences themselves are not text
+            // anybody wants the cursor parked in.
+            selection = TextRange(lines.first().start + fence.length + 1),
+        )
+    }
+}
+
+/**
+ * The whole fenced block [line] sits in, opening and closing fence included, or null when it is not
+ * in one. An unterminated fence has no closing line and is left alone: removing half a pair would
+ * turn the rest of the transcript into code.
+ */
+private fun fenceRun(lines: List<MarkdownLine>, line: MarkdownLine): List<MarkdownLine>? {
+    val selected = lines.indexOf(line)
+    val pair = if (line.kind == BlockKind.Code) {
+        lines.indices
+            .filter { index -> lines[index].level >= CODE_FENCE.length }
+            .chunked(2)
+            .firstOrNull { bounds ->
+                bounds.size == 2 &&
+                    selected in bounds.first()..bounds.last() &&
+                    bounds.last() - bounds.first() + 1 >= MINIMUM_FENCED_LINES
+            }
+    } else {
+        null
+    }
+    return pair?.let { lines.subList(it.first(), it.last() + 1) }
+}
+
+private fun codeFenceFor(body: String): String {
+    val longest = Regex("(?m)^[ \\t]*(`{3,})")
+        .findAll(body)
+        .maxOfOrNull { it.groupValues[1].length }
+        ?: 0
+    return "`".repeat(maxOf(CODE_FENCE.length, longest + 1))
+}
+
+/** An opening fence, a closing fence, and at least one line between them. */
+private const val MINIMUM_FENCED_LINES = 3
+
+/**
+ * Which controls read as on for the cursor's current position.
+ *
+ * @param headingLevel the level under the cursor, or null when the line is not a heading. The
+ *   picker marks it, so the control can show which size is set rather than only that one is.
+ * @param emphasis every inline format the cursor is inside.
+ */
 internal data class ActiveFormats(
-    val heading: Boolean = false,
-    val bold: Boolean = false,
-    val italic: Boolean = false,
+    val headingLevel: Int? = null,
+    val emphasis: Set<Emphasis> = emptySet(),
     val bullet: Boolean = false,
     val numbered: Boolean = false,
+    val task: Boolean = false,
+    val codeBlock: Boolean = false,
 )
 
 /**
@@ -115,13 +204,20 @@ internal data class ActiveFormats(
 internal fun activeFormats(source: String, selection: TextRange): ActiveFormats {
     val document = parseMarkdown(source)
     val lines = document.linesIn(selection.min, selection.max)
-    val emphasis = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
+    val inside = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
+    val heading = lines.all { it.kind == BlockKind.Heading }
     return ActiveFormats(
-        heading = lines.all { it.kind == BlockKind.Heading },
-        bold = emphasis.any { it.emphasis == Emphasis.Bold },
-        italic = emphasis.any { it.emphasis == Emphasis.Italic },
+        headingLevel = lines.map { it.level }.distinct().singleOrNull()?.takeIf { heading },
+        // An empty pair reads as on for the same reason pressing again removes it: what the cursor
+        // sits in is the format the next keystroke gets, whether or not a character is there yet.
+        emphasis = Emphasis.entries.filterTo(mutableSetOf()) { emphasis ->
+            inside.any { it.emphasis == emphasis } ||
+                emptyEmphasisAt(source, selection, emphasis.marker) != null
+        },
         bullet = lines.all { it.kind == BlockKind.Bullet },
         numbered = lines.all { it.kind == BlockKind.Numbered },
+        task = lines.all { it.kind == BlockKind.Task },
+        codeBlock = lines.all { it.kind == BlockKind.Code },
     )
 }
 
@@ -149,13 +245,20 @@ private fun remapped(selection: TextRange, swaps: List<MarkerSwap>): TextRange {
     return TextRange(map(selection.min), map(selection.max))
 }
 
-/** The word under [offset]. Collapsed when the cursor is not touching one. */
-private fun wordAt(source: String, offset: Int): TextRange {
-    var start = offset
-    while (start > 0 && source[start - 1].isEmphasisWordChar()) start--
-    var end = offset
-    while (end < source.length && source[end].isEmphasisWordChar()) end++
-    return TextRange(start, end)
+/**
+ * Where an offset ends up once each of [lines] has grown or shrunk at its start by [deltas].
+ *
+ * Only the line's own opening changes length, so an offset inside a line moves by that line's delta
+ * plus everything removed above it — clamped to the line's new start, which is where a cursor
+ * parked in whitespace that just went away has to land.
+ */
+private fun shifted(offset: Int, lines: List<MarkdownLine>, deltas: List<Int>): Int {
+    var shift = 0
+    lines.forEachIndexed { index, line ->
+        if (offset <= line.end) {
+            return (offset + shift + deltas[index]).coerceAtLeast(line.start + shift)
+        }
+        shift += deltas[index]
+    }
+    return offset + shift
 }
-
-private fun Char.isEmphasisWordChar(): Boolean = isLetterOrDigit() || this == '\'' || this == '’' || this == '-'

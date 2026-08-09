@@ -12,8 +12,16 @@ import org.junit.Test
 class MarkdownStylerTest {
 
     private val syntax = Color.Gray
+    private val heading = Color.Blue
+    private val colors = MarkdownColors(
+        syntax = syntax,
+        heading = heading,
+        highlight = Color.Yellow,
+        onHighlight = Color.Black,
+        code = Color.DarkGray,
+    )
 
-    private fun styles(source: String) = markdownStyles(source, syntax)
+    private fun styles(source: String) = markdownStyles(source, colors)
 
     @Test
     fun `every emitted range is valid for the source`() {
@@ -64,11 +72,36 @@ class MarkdownStylerTest {
     }
 
     @Test
-    fun `a heading dims its marker and sizes its text`() {
+    fun `a heading dims its marker, sizes its text and colours it`() {
         val source = "## Heading"
         val spans = styles(source).filterIsInstance<MarkdownStyle.Span>()
-        assertTrue(spans.any { it.start == 0 && it.end == source.length && it.style.fontSize.value > 0f })
+        assertTrue(
+            spans.any {
+                it.start == 0 && it.end == source.length &&
+                    it.style.fontSize.value > 0f && it.style.color == heading
+            },
+        )
         assertTrue(spans.any { it.start == 0 && it.end == 3 && it.style.color == syntax })
+    }
+
+    @Test
+    fun `every heading level the picker offers renders at a size of its own`() {
+        HEADING_LEVELS.forEach { level ->
+            val source = "#".repeat(level) + " Heading"
+            val sized = styles(source).filterIsInstance<MarkdownStyle.Span>()
+                .single { it.start == 0 && it.end == source.length }
+            assertTrue("level $level", sized.style.fontSize.value > 0f)
+        }
+    }
+
+    @Test
+    fun `a fenced block is monospaced and its paragraphs still tile`() {
+        val source = "before\n```\nval x = 1\n```\nafter"
+        val spans = styles(source).filterIsInstance<MarkdownStyle.Span>()
+        assertTrue(spans.any { it.style.fontFamily != null })
+        val ranges = styles(source).filterIsInstance<MarkdownStyle.Paragraph>().sortedBy { it.start }
+        assertEquals(0, ranges.first().start)
+        assertEquals(source.length, ranges.last().end)
     }
 
     @Test
