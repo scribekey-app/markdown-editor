@@ -99,6 +99,7 @@ internal class MarkdownOutputTransformation(
     private val colors: MarkdownColors,
     private val bodySize: TextUnit = TranscriptTextSize,
     private val bodyLineHeight: TextUnit = TranscriptLineHeight,
+    private val trailingBlankLines: Int = 0,
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
@@ -114,11 +115,13 @@ internal class MarkdownOutputTransformation(
                 is MarkdownStyle.Paragraph -> addStyle(it.style, it.start, it.end)
             }
         }
+        // Output-only lines extend the field's own scroll range without changing the transcript.
+        if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
     }
 }
 
 @Composable
-internal fun rememberMarkdownTransformation(): OutputTransformation {
+internal fun rememberMarkdownTransformation(trailingBlankLines: Int = 0): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
     val colors = MarkdownColors(
         syntax = scheme.onSurfaceVariant.copy(alpha = SYNTAX_ALPHA),
@@ -127,7 +130,9 @@ internal fun rememberMarkdownTransformation(): OutputTransformation {
         onHighlight = scheme.onSurface,
         code = scheme.onSurfaceVariant.copy(alpha = CODE_BACKGROUND_ALPHA),
     )
-    return remember(colors) { MarkdownOutputTransformation(colors) }
+    return remember(colors, trailingBlankLines) {
+        MarkdownOutputTransformation(colors, trailingBlankLines = trailingBlankLines)
+    }
 }
 
 /**
