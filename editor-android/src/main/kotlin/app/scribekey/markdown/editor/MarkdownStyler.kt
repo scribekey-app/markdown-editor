@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
@@ -130,8 +131,15 @@ internal fun rememberMarkdownTransformation(trailingBlankLines: Int = 0): Output
         onHighlight = scheme.onSurface,
         code = scheme.onSurfaceVariant.copy(alpha = CODE_BACKGROUND_ALPHA),
     )
-    return remember(colors, trailingBlankLines) {
-        MarkdownOutputTransformation(colors, trailingBlankLines = trailingBlankLines)
+    val transformation = rememberUpdatedState(
+        remember(colors, trailingBlankLines) {
+            MarkdownOutputTransformation(colors, trailingBlankLines = trailingBlankLines)
+        },
+    )
+    // IME insets change the scroll clearance. Keep the field's transformation identity stable so
+    // that change does not restart text input, hide the keyboard, and reverse the insets again.
+    return remember {
+        OutputTransformation { with(transformation.value) { transformOutput() } }
     }
 }
 
