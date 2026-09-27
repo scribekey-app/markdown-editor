@@ -57,7 +57,12 @@ private const val H6_SCALE = 0.88f
 private val HEADING_SCALE = listOf(H1_SCALE, H2_SCALE, H3_SCALE, H4_SCALE, H5_SCALE, H6_SCALE)
 
 /** Where a wrapped list line resumes, so continuation text aligns under the first word. */
-private val LIST_INDENT = 1.4.em
+// Wrapped lines of a list item start under its text, not under its marker, so each kind indents
+// by roughly the width of what it draws: "• ", "☐ " and "12. " are not the same width. A single
+// 1.4 em for all three pushed a bullet's second line well past its first.
+private val BULLET_INDENT = 0.62.em
+private val NUMBERED_INDENT = 1.15.em
+private val TASK_INDENT = 1.3.em
 
 /**
  * How far the syntax characters still on screen sit behind the text.
@@ -239,7 +244,15 @@ private fun lineStyles(
         )
         BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task -> listOf(
             MarkdownStyle.Paragraph(
-                ParagraphStyle(textIndent = TextIndent(restLine = LIST_INDENT)),
+                ParagraphStyle(
+                    textIndent = TextIndent(
+                        restLine = when (line.kind) {
+                            BlockKind.Numbered -> NUMBERED_INDENT
+                            BlockKind.Task -> TASK_INDENT
+                            else -> BULLET_INDENT
+                        },
+                    ),
+                ),
                 line.start,
                 paragraphEnd,
             ),
