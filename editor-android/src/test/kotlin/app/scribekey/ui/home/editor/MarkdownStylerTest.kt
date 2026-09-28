@@ -130,4 +130,79 @@ class MarkdownStylerTest {
         val ranges = styles("- one\n\n- two").filterIsInstance<MarkdownStyle.Paragraph>()
         assertTrue(ranges.none { it.end == it.start })
     }
+
+    private fun paragraphs(source: String) =
+        styles(source).filterIsInstance<MarkdownStyle.Paragraph>().map { source.substring(it.start, it.end) }
+
+    /**
+     * Every paragraph boundary is a line break of its own, so a paragraph per line drew each list
+     * item with an empty line under it.
+     */
+    @Test
+    fun `a list is one paragraph, not one per item`() {
+        assertEquals(listOf("- one\n- two\n- three"), paragraphs("- one\n- two\n- three"))
+    }
+
+    @Test
+    fun `plain text separated by blank lines stays one paragraph`() {
+        val source = "First thought.\n\nSecond thought.\n\n\nThird."
+        assertEquals(listOf(source), paragraphs(source))
+        assertTrue(quietNewlines(source).isEmpty())
+    }
+
+    @Test
+    fun `text directly above a list shares its paragraph`() {
+        assertEquals(listOf("Pack:\n- hats\n- sunscreen"), paragraphs("Pack:\n- hats\n- sunscreen"))
+    }
+
+    @Test
+    fun `a blank line before a new kind of block ends the paragraph above it`() {
+        val source = "Intro.\n\n- one\n- two\n\nAfter."
+        assertEquals(listOf("Intro.\n\n", "- one\n- two\n\n", "After."), paragraphs(source))
+    }
+
+    /**
+     * The boundary already breaks the line, so the blank line's own newline is drawn as nothing —
+     * otherwise it would lay out an extra empty line under the one the source asked for.
+     */
+    @Test
+    fun `the newline ending a blank line on a boundary is the one drawn quiet`() {
+        val source = "Intro.\n\n- one\n- two\n\nAfter."
+        assertEquals(listOf("Intro.\n".length, "Intro.\n\n- one\n- two\n".length), quietNewlines(source))
+    }
+
+    @Test
+    fun `the blank line under a heading belongs to the heading`() {
+        val source = "## Morning\n\nThe market opens at nine."
+        assertEquals(listOf("## Morning\n\n", "The market opens at nine."), paragraphs(source))
+        assertEquals(listOf("## Morning\n".length), quietNewlines(source))
+    }
+
+    /** With no blank line to spend, a heading keeps a real newline: a line of space under it. */
+    @Test
+    fun `a heading with text directly under it keeps its newline`() {
+        val source = "## Morning\nThe market opens at nine."
+        assertEquals(listOf("## Morning\n", "The market opens at nine."), paragraphs(source))
+        assertTrue(quietNewlines(source).isEmpty())
+    }
+
+    @Test
+    fun `a trailing blank line needs no quiet newline because nothing follows it`() {
+        assertTrue(quietNewlines("- one\n\n").isEmpty())
+    }
+
+    @Test
+    fun `a heading's line height follows its own size and never drops below body`() {
+        fun lineHeight(level: Int) = styles("#".repeat(level) + " Heading")
+            .filterIsInstance<MarkdownStyle.Paragraph>().single().style.lineHeight.value
+        assertEquals(16f * 1.5f * 1.3f, lineHeight(1), 0.01f)
+        assertTrue("H1 tighter than 1.5x body leading", lineHeight(1) < 24f * 1.5f)
+        assertEquals(24f, lineHeight(6), 0.01f)
+    }
+
+    @Test
+    fun `every quiet newline is a newline in the source`() {
+        val source = "\n\n## One\n\nbody\n\n- a\n- [ ] b\n\n1. c\n\n```\nx\n```\n\nend"
+        quietNewlines(source).forEach { assertEquals('\n', source[it]) }
+    }
 }

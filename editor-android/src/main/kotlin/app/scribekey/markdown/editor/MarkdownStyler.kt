@@ -13,9 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.em
 import app.scribekey.ui.home.TranscriptLineHeight
 import app.scribekey.ui.home.TranscriptTextSize
 
@@ -56,14 +54,6 @@ private const val H5_SCALE = 0.94f
 private const val H6_SCALE = 0.88f
 private val HEADING_SCALE = listOf(H1_SCALE, H2_SCALE, H3_SCALE, H4_SCALE, H5_SCALE, H6_SCALE)
 
-/** Where a wrapped list line resumes, so continuation text aligns under the first word. */
-// Wrapped lines of a list item start under its text, not under its marker, so each kind indents
-// by roughly the width of what it draws: "• ", "☐ " and "12. " are not the same width. A single
-// 1.4 em for all three pushed a bullet's second line well past its first.
-private val BULLET_INDENT = 0.62.em
-private val NUMBERED_INDENT = 1.15.em
-private val TASK_INDENT = 1.3.em
-
 /**
  * How far the syntax characters still on screen sit behind the text.
  *
@@ -83,7 +73,8 @@ private const val CODE_BACKGROUND_ALPHA = 0.18f
  * Two things happen here and the order is load-bearing. Markers the cursor is not in are `replace`d
  * by the symbol they stand for — a dot, a checkbox, or nothing — and then the styles are applied in
  * the coordinates that leaves behind. The replacements run last-first so each one's indices are
- * still the source's; the styles are mapped through [MarkerOffsets] rather than recomputed.
+ * still the source's; the styles are mapped through [MarkerOffsets] rather than recomputed. Newlines
+ * that fall on a paragraph boundary are drawn as [QUIET_NEWLINE] first, which moves no offset.
  *
  * **`replace` on this buffer does not touch the field's own text.** The buffer is a drawn view of
  * it, and Compose builds the offset mapping from these very calls — which is what keeps a tap
@@ -112,6 +103,9 @@ internal class MarkdownOutputTransformation(
         val source = originalText.toString()
         val rewrites = markerRewrites(source, selection)
         val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight)
+        // Same length as the newline each one replaces, so the marker rewrites below still run in
+        // the source's own coordinates.
+        quietNewlines(source).forEach { replace(it, it + 1, QUIET_NEWLINE) }
         // Descending, so each replacement's own indices are still the source's — everything before
         // it is untouched, and everything after it has already been dealt with.
         rewrites.asReversed().forEach { replace(it.start, it.end, it.replacement) }
@@ -162,7 +156,14 @@ internal fun markdownStyles(
 ): List<MarkdownStyle> {
     val document = parseMarkdown(source)
     val styles = mutableListOf<MarkdownStyle>()
-    document.lines.forEach { line -> styles += lineStyles(line, source.length, colors, bodySize, bodyLineHeight) }
+    paragraphRuns(document.lines).forEach { run ->
+        styles += MarkdownStyle.Paragraph(
+            run.key.style(bodySize, bodyLineHeight),
+            run.first.start,
+            minOf(run.last.end + 1, source.length),
+        )
+    }
+    document.lines.forEach { line -> styles += lineStyles(line, colors, bodySize) }
     document.inline.forEach { span -> styles += emphasisStyle(span, colors) }
     styles += syntaxStyles(document, colors.syntax)
     return styles.filter { it.end > it.start && it.end <= source.length }
@@ -198,67 +199,30 @@ internal fun drawnStyles(
         .filter { it.end > it.start && it.end <= drawnLength }
 }
 
-private fun lineStyles(
-    line: MarkdownLine,
-    sourceLength: Int,
-    colors: MarkdownColors,
-    bodySize: TextUnit,
-    bodyLineHeight: TextUnit,
-): List<MarkdownStyle> {
-    // Paragraph ranges tile the source: every line gets one, and each runs to the start of the
-    // next. Neither half of that is optional. Leave a line out and its terminating newline sits in
-    // a paragraph of its own, which draws a blank line between adjacent list items; stop short of
-    // the newline and the same thing happens for a different reason. Only a rendered frame shows
-    // either — no unit test can see a spurious line.
-    val paragraphEnd = minOf(line.end + 1, sourceLength)
-    return when (line.kind) {
-        BlockKind.Body -> listOf(MarkdownStyle.Paragraph(ParagraphStyle(), line.start, paragraphEnd))
-        BlockKind.Heading -> {
-            val scale = HEADING_SCALE[(line.level - 1).coerceIn(0, HEADING_SCALE.lastIndex)]
-            listOf(
-                MarkdownStyle.Span(
-                    SpanStyle(
-                        color = colors.heading,
-                        fontSize = bodySize * scale,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    line.start,
-                    line.end,
+private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: TextUnit): List<MarkdownStyle> =
+    when (line.kind) {
+        BlockKind.Heading -> listOf(
+            MarkdownStyle.Span(
+                SpanStyle(
+                    color = colors.heading,
+                    fontSize = bodySize * headingScale(line.level),
+                    fontWeight = FontWeight.SemiBold,
                 ),
-                // The field pins a body lineHeight on its own textStyle, which would clip an
-                // enlarged heading without this.
-                MarkdownStyle.Paragraph(
-                    ParagraphStyle(lineHeight = bodyLineHeight * maxOf(scale, 1f)),
-                    line.start,
-                    paragraphEnd,
-                ),
-            )
-        }
+                line.start,
+                line.end,
+            ),
+        )
         BlockKind.Code -> listOf(
             MarkdownStyle.Span(
                 SpanStyle(fontFamily = FontFamily.Monospace, background = colors.code),
                 line.start,
                 line.end,
             ),
-            MarkdownStyle.Paragraph(ParagraphStyle(), line.start, paragraphEnd),
         )
-        BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task -> listOf(
-            MarkdownStyle.Paragraph(
-                ParagraphStyle(
-                    textIndent = TextIndent(
-                        restLine = when (line.kind) {
-                            BlockKind.Numbered -> NUMBERED_INDENT
-                            BlockKind.Task -> TASK_INDENT
-                            else -> BULLET_INDENT
-                        },
-                    ),
-                ),
-                line.start,
-                paragraphEnd,
-            ),
-        )
+        BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task -> emptyList()
     }
-}
+
+internal fun headingScale(level: Int): Float = HEADING_SCALE[(level - 1).coerceIn(0, HEADING_SCALE.lastIndex)]
 
 private fun emphasisStyle(span: InlineSpan, colors: MarkdownColors): MarkdownStyle.Span = MarkdownStyle.Span(
     style = when (span.emphasis) {
