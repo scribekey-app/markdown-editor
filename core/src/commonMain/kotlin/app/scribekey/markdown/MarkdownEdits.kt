@@ -200,9 +200,12 @@ internal data class ActiveFormats(
  * Block state comes from the line under the cursor and emphasis from the run containing it, so the
  * same parse decides what is drawn, what a tap toggles, and what the renderer styles. A control
  * cannot claim to be off and then remove formatting when pressed.
+ *
+ * The toolbar reads this on every keystroke and caret move, so only the lines the selection touches
+ * are parsed ([parseMarkdownLines]), and [source] is read in place rather than copied.
  */
-internal fun activeFormats(source: String, selection: TextRange): ActiveFormats {
-    val document = parseMarkdown(source)
+internal fun activeFormats(source: CharSequence, selection: TextRange): ActiveFormats {
+    val document = parseMarkdownLines(source, selection.min, selection.max)
     val lines = document.linesIn(selection.min, selection.max)
     val inside = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
     val heading = lines.all { it.kind == BlockKind.Heading }

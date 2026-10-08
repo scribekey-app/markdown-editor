@@ -148,12 +148,58 @@ internal fun parseMarkdown(source: CharSequence): MarkdownDocument {
     return MarkdownDocument(lines = lines, inline = parseInline(source, lines))
 }
 
-private fun parseLines(source: CharSequence): List<MarkdownLine> {
+/**
+ * Only the lines from [startOffset] to [endOffset], and the inline runs on them, with offsets into
+ * the whole of [source]: the same lines and runs [parseMarkdown] gives for that range.
+ *
+ * This is what the cursor's neighbourhood needs on every keystroke, without parsing a long document
+ * to read one line of it. It can stop at the range because no inline pattern crosses a line break,
+ * so a line's runs depend on that line alone. Fences are the exception, so the lines above are
+ * scanned for fence markers only, which is a character search rather than a parse.
+ */
+internal fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): MarkdownDocument {
+    val windowStart = source.lastIndexOf('\n', startOffset.coerceIn(0, source.length) - 1) + 1
+    val newline = source.indexOf('\n', endOffset.coerceIn(windowStart, source.length))
+    val windowEnd = if (newline == -1) source.length else newline
+    val window = source.subSequence(windowStart, windowEnd)
+    val lines = parseLines(window, openFenceLengthBefore(source, windowStart))
+    val inline = parseInline(window, lines)
+    return MarkdownDocument(
+        lines = lines.map {
+            it.copy(start = it.start + windowStart, end = it.end + windowStart, markerEnd = it.markerEnd + windowStart)
+        },
+        inline = inline.map { it.copy(start = it.start + windowStart, end = it.end + windowStart) },
+    )
+}
+
+/**
+ * The length of the fence still open where the line at [lineStart] begins, or 0 outside one.
+ *
+ * Only a line holding three backticks can open or close a fence, so every other line is skipped
+ * without being looked at.
+ */
+private fun openFenceLengthBefore(source: CharSequence, lineStart: Int): Int {
+    var openFenceLength = 0
+    var searchFrom = 0
+    while (searchFrom < lineStart) {
+        val ticks = source.indexOf(CODE_FENCE, searchFrom)
+        if (ticks == -1 || ticks >= lineStart) break
+        val start = source.lastIndexOf('\n', ticks - 1) + 1
+        val newline = source.indexOf('\n', ticks)
+        val end = if (newline == -1) source.length else newline
+        openFenceLength = advanceFence(source.subSequence(start, end), openFenceLength).nextOpenLength
+        searchFrom = end + 1
+    }
+    return openFenceLength
+}
+
+// Fences are the one construct a line cannot be classified without its neighbours: the same
+// ordinary sentence is body text above the opening fence and code below it. [initialFenceLength]
+// is the fence already open where [source] starts.
+private fun parseLines(source: CharSequence, initialFenceLength: Int = 0): List<MarkdownLine> {
     val lines = mutableListOf<MarkdownLine>()
     var lineStart = 0
-    // Fences are the one construct a line cannot be classified without its neighbours: the same
-    // ordinary sentence is body text above the opening fence and code below it.
-    var openFenceLength = 0
+    var openFenceLength = initialFenceLength
     while (true) {
         val newline = source.indexOf('\n', lineStart)
         val lineEnd = if (newline == -1) source.length else newline
