@@ -86,8 +86,9 @@ internal fun taskToggleAtDrawnOffset(
     }
 }
 
-internal fun taskToggleAtSourceOffset(source: String, offset: Int, selection: TextRange): TextEdit? {
-    val line = parseMarkdown(source).lineAt(offset)
+/** Read on every caret move, so only the cursor's line is parsed, in place. */
+internal fun taskToggleAtSourceOffset(source: CharSequence, offset: Int, selection: TextRange): TextEdit? {
+    val line = parseMarkdownLines(source, offset, offset).lineAt(offset)
     val box = taskBoxIndex(source, line) ?: return null
     return TextEdit(box + 1, box + 2, if (line.checked) " " else "x", selection)
 }
@@ -104,7 +105,7 @@ internal fun taskToggleOnRelease(
     null
 }
 
-private fun taskBoxIndex(source: String, line: MarkdownLine): Int? =
+private fun taskBoxIndex(source: CharSequence, line: MarkdownLine): Int? =
     source.indexOf('[', startIndex = line.start)
         .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
 

@@ -87,7 +87,7 @@ private fun wrapEmphasis(source: String, target: TextRange, marker: String): Tex
  * matters for `**|**`: the two characters either side of the cursor are asterisks, and italic is
  * `_`, so the italic check cannot claim the same pair.
  */
-internal fun emptyEmphasisAt(source: String, selection: TextRange, marker: String): TextRange? {
+internal fun emptyEmphasisAt(source: CharSequence, selection: TextRange, marker: String): TextRange? {
     val start = selection.min - marker.length
     val end = selection.min + marker.length
     val wrapped = selection.collapsed &&
