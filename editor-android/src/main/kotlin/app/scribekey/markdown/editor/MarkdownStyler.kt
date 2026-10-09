@@ -14,6 +14,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import app.scribekey.ui.home.TranscriptLineHeight
 import app.scribekey.ui.home.TranscriptTextSize
 
@@ -97,31 +98,59 @@ internal class MarkdownOutputTransformation(
     private val bodySize: TextUnit = TranscriptTextSize,
     private val bodyLineHeight: TextUnit = TranscriptLineHeight,
     private val trailingBlankLines: Int = 0,
+    /** Glyphs drawn into the text where flags and thoughts were made; never stored. */
+    private val marks: (String) -> List<MomentMark> = { emptyList() },
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
         val rewrites = markerRewrites(source, selection)
-        val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight)
+        val offsets = MarkerOffsets(rewrites)
+        // Moment glyphs, placed in drawn coordinates. Each is an insertion, so a style starting at
+        // its offset takes it in and one ending there leaves it out: the glyph wears the word's style.
+        val inserts = marks(source).map { offsets.map(it.offset) to it.glyph }.sortedBy { it.first }
+        val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight).map { style ->
+            val start = style.start + inserts.insertedBefore(style.start)
+            val end = style.end + inserts.insertedBefore(style.end)
+            when (style) {
+                is MarkdownStyle.Span -> style.copy(start = start, end = end)
+                is MarkdownStyle.Paragraph -> style.copy(start = start, end = end)
+            }
+        }
         // Same length as the newline each one replaces, so the marker rewrites below still run in
         // the source's own coordinates.
         quietNewlines(source).forEach { replace(it, it + 1, QUIET_NEWLINE) }
         // Descending, so each replacement's own indices are still the source's — everything before
         // it is untouched, and everything after it has already been dealt with.
         rewrites.asReversed().forEach { replace(it.start, it.end, it.replacement) }
+        inserts.asReversed().forEach { (at, glyph) -> replace(at, at, glyph) }
         styles.forEach {
             when (it) {
                 is MarkdownStyle.Span -> addStyle(it.style, it.start, it.end)
                 is MarkdownStyle.Paragraph -> addStyle(it.style, it.start, it.end)
             }
         }
+        var shift = 0
+        inserts.forEach { (at, glyph) ->
+            addStyle(MOMENT_MARK_STYLE, at + shift, at + shift + glyph.length)
+            shift += glyph.length
+        }
         // Output-only lines extend the field's own scroll range without changing the transcript.
         if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
     }
 }
 
+private fun List<Pair<Int, String>>.insertedBefore(offset: Int): Int =
+    sumOf { (at, glyph) -> if (at < offset) glyph.length else 0 }
+
+// A mark sits a little under the text's size, so it reads as a margin note on the word, not a word.
+private val MOMENT_MARK_STYLE = SpanStyle(fontSize = 0.8.em)
+
 @Composable
-internal fun rememberMarkdownTransformation(trailingBlankLines: Int = 0): OutputTransformation {
+internal fun rememberMarkdownTransformation(
+    trailingBlankLines: Int = 0,
+    marks: (String) -> List<MomentMark> = { emptyList() },
+): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
     val colors = MarkdownColors(
         syntax = scheme.onSurfaceVariant.copy(alpha = SYNTAX_ALPHA),
@@ -131,8 +160,8 @@ internal fun rememberMarkdownTransformation(trailingBlankLines: Int = 0): Output
         code = scheme.onSurfaceVariant.copy(alpha = CODE_BACKGROUND_ALPHA),
     )
     val transformation = rememberUpdatedState(
-        remember(colors, trailingBlankLines) {
-            MarkdownOutputTransformation(colors, trailingBlankLines = trailingBlankLines)
+        remember(colors, trailingBlankLines, marks) {
+            MarkdownOutputTransformation(colors, trailingBlankLines = trailingBlankLines, marks = marks)
         },
     )
     // IME insets change the scroll clearance. Keep the field's transformation identity stable so
