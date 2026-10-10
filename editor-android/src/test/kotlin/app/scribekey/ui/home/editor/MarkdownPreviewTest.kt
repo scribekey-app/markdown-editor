@@ -18,6 +18,36 @@ import org.junit.Test
 class MarkdownPreviewTest {
 
     @Test
+    fun `read only previews hide fences and preserve literal code content`() {
+        val source = "Before\n```text\n**literal** * _name_\n```\nAfter"
+        assertEquals(
+            "Before\n**literal** * _name_\nAfter",
+            markdownPresentation(androidx.compose.ui.text.AnnotatedString(source)).text,
+        )
+    }
+
+    @Test
+    fun `read only text hides speaker syntax even on the saved cursor line`() {
+        val source = "**Trent:** Hello.\n\n**Speaker 2:** Use * literally and snake_case."
+        assertEquals(
+            "Trent: Hello.\n\nSpeaker 2: Use * literally and snake_case.",
+            markdownPresentation(androidx.compose.ui.text.AnnotatedString(source)).text,
+        )
+        assertTrue(markerRewrites(source, TextRange(0), editing = false).isNotEmpty())
+        assertEquals("**Trent:** Hello.", source.substringBefore('\n'))
+    }
+
+    @Test
+    fun `preview keeps search emphasis on the same words after hiding syntax`() {
+        val source = androidx.compose.ui.text.AnnotatedString.Builder("**Trent:** Hello")
+        source.addStyle(androidx.compose.ui.text.SpanStyle(color = Color.Red), 11, 16)
+        val shown = markdownPresentation(source.toAnnotatedString())
+        assertEquals("Trent: Hello", shown.text)
+        assertEquals(7, shown.spanStyles.single().start)
+        assertEquals(12, shown.spanStyles.single().end)
+    }
+
+    @Test
     fun `task toggle is revalidated against the release position and current source`() {
         val source = "- [ ] todo\nplain"
         val selection = TextRange(source.length)

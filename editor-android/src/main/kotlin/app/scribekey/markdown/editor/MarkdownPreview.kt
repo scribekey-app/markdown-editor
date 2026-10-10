@@ -6,6 +6,8 @@
 package app.scribekey.ui.home.editor
 
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
 
 /** One region of the source drawn as something else, or as nothing at all. */
 internal data class MarkerRewrite(val start: Int, val end: Int, val replacement: String)
@@ -26,24 +28,28 @@ internal const val CHECKED_GLYPH = "☑ "
  * that line. Everywhere else a checklist looks like a checklist and a bullet looks like a bullet.
  *
  * Numbers are left alone: `3.` is already the symbol it stands for, and replacing it with anything
- * loses the number. Fences are left alone for a different reason — hiding a whole line rather than
- * a prefix would leave a blank one behind, and the monospaced band already says what the block is.
+ * loses the number. Read-only fences hide their whole line; editing keeps them reachable.
  */
-internal fun markerRewrites(source: CharSequence, selection: TextRange): List<MarkerRewrite> {
+internal fun markerRewrites(source: CharSequence, selection: TextRange, editing: Boolean = true): List<MarkerRewrite> {
     val document = parseMarkdown(source)
-    val editing = document.linesIn(selection.min, selection.max).toSet()
-    val blocks = document.lines.filterNot { it in editing }.mapNotNull { line ->
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val blocks = document.lines.filterNot { it in editingLines }.mapNotNull { line ->
         val indent = source.subSequence(line.start, line.start + line.indent).toString()
         val glyph = when (line.kind) {
             BlockKind.Heading -> ""
             BlockKind.Bullet -> BULLET_GLYPH
             BlockKind.Task -> if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH
-            BlockKind.Body, BlockKind.Numbered, BlockKind.Code -> return@mapNotNull null
+            BlockKind.Code -> return@mapNotNull if (!editing && line.level > 0) {
+                MarkerRewrite(line.start, minOf(line.end + 1, source.length), "")
+            } else {
+                null
+            }
+            BlockKind.Body, BlockKind.Numbered -> return@mapNotNull null
         }
         MarkerRewrite(line.start, line.markerEnd, indent + glyph)
     }
     val delimiters = document.inline
-        .filterNot { span -> editing.any { span.start >= it.start && span.start <= it.end } }
+        .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
         .flatMap {
             listOf(
                 MarkerRewrite(it.start, it.start + it.markerLength, ""),
@@ -51,6 +57,22 @@ internal fun markerRewrites(source: CharSequence, selection: TextRange): List<Ma
             )
         }
     return (blocks + delimiters).sortedBy { it.start }
+}
+
+/** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
+internal fun markdownPresentation(source: AnnotatedString): AnnotatedString {
+    val rewrites = markerRewrites(source, TextRange.Zero, editing = false)
+    val offsets = MarkerOffsets(rewrites)
+    var text = source.text
+    rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
+    return buildAnnotatedString {
+        append(text)
+        source.spanStyles.forEach { span ->
+            val start = offsets.map(span.start)
+            val end = offsets.map(span.end)
+            if (end > start) addStyle(span.item, start, end)
+        }
+    }
 }
 
 /** A tap on a drawn task glyph mapped back to the one source character that stores its state. */
