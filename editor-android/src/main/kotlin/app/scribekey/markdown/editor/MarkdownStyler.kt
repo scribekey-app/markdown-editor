@@ -109,7 +109,7 @@ internal class MarkdownOutputTransformation(
         val offsets = MarkerOffsets(rewrites)
         // Moment glyphs, placed in drawn coordinates. Each is an insertion, so a style starting at
         // its offset takes it in and one ending there leaves it out: the glyph wears the word's style.
-        val inserts = marks(source).map { offsets.map(it.offset) to it.glyph }.sortedBy { it.first }
+        val inserts = momentInserts(source, offsets, marks)
         val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight).map { style ->
             val start = style.start + inserts.insertedBefore(style.start)
             val end = style.end + inserts.insertedBefore(style.end)
@@ -141,7 +141,14 @@ internal class MarkdownOutputTransformation(
     }
 }
 
-private fun List<Pair<Int, String>>.insertedBefore(offset: Int): Int =
+/** Each moment glyph at its drawn offset, in order. */
+internal fun momentInserts(
+    source: String,
+    offsets: MarkerOffsets,
+    marks: (String) -> List<MomentMark>,
+): List<Pair<Int, String>> = marks(source).map { offsets.map(it.offset) to it.glyph }.sortedBy { it.first }
+
+internal fun List<Pair<Int, String>>.insertedBefore(offset: Int): Int =
     sumOf { (at, glyph) -> if (at < offset) glyph.length else 0 }
 
 // A mark sits a little under the text's size, so it reads as a margin note on the word, not a word.
