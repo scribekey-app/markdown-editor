@@ -43,8 +43,29 @@ class MarkdownPreviewTest {
         source.addStyle(androidx.compose.ui.text.SpanStyle(color = Color.Red), 11, 16)
         val shown = markdownPresentation(source.toAnnotatedString())
         assertEquals("Trent: Hello", shown.text)
-        assertEquals(7, shown.spanStyles.single().start)
-        assertEquals(12, shown.spanStyles.single().end)
+        val searchStyle = shown.spanStyles.single { it.item.color == Color.Red }
+        assertEquals(7, searchStyle.start)
+        assertEquals(12, searchStyle.end)
+    }
+
+    @Test
+    fun `source search style keeps priority over markdown style`() {
+        val source = androidx.compose.ui.text.AnnotatedString.Builder("**bold**")
+        source.addStyle(
+            androidx.compose.ui.text.SpanStyle(
+                color = Color.Red,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            ),
+            2,
+            6,
+        )
+
+        val shown = markdownPresentation(source.toAnnotatedString(), previewColors())
+
+        assertEquals("bold", shown.text)
+        val sourceStyle = shown.spanStyles.last()
+        assertEquals(Color.Red, sourceStyle.item.color)
+        assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, sourceStyle.item.fontWeight)
     }
 
     @Test
@@ -68,6 +89,21 @@ class MarkdownPreviewTest {
         onHighlight = Color.Black,
         code = Color.DarkGray,
     )
+
+    @Test
+    fun `read only preview keeps markdown emphasis and block styling`() {
+        val source = "~~cancel~~ **bold** _italic_ ==marked== `code`\n## Heading\n- item"
+        val shown = markdownPresentation(androidx.compose.ui.text.AnnotatedString(source), previewColors())
+
+        assertEquals("cancel bold italic marked code\nHeading\n• item", shown.text)
+        val spans = shown.spanStyles
+        assertTrue(spans.any { it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.LineThrough })
+        assertTrue(spans.any { it.item.fontWeight == androidx.compose.ui.text.font.FontWeight.Bold })
+        assertTrue(spans.any { it.item.fontStyle == androidx.compose.ui.text.font.FontStyle.Italic })
+        assertTrue(spans.any { it.item.background == Color.Yellow })
+        assertTrue(spans.any { it.item.fontFamily == androidx.compose.ui.text.font.FontFamily.Monospace })
+        assertTrue(spans.any { it.item.fontSize != androidx.compose.ui.unit.TextUnit.Unspecified })
+    }
 
     private fun drawn(source: String, selection: TextRange): String {
         var text = source

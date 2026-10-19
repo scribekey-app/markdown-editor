@@ -1,10 +1,13 @@
 // What the transcript shows instead of its own markdown characters, and where every offset lands
-// once it does. Pure Kotlin, no Compose imports beyond TextRange, so the whole mapping is testable
-// without a composition — which matters more here than anywhere else in the editor, because an
-// offset this file gets wrong is an addStyle that throws and takes the field with it.
+// once it does. The parser and offset mapping remain pure Kotlin; only the read-only presentation
+// applies Compose styles, using those same drawn coordinates.
 
 package app.scribekey.ui.home.editor
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
@@ -60,13 +63,44 @@ internal fun markerRewrites(source: CharSequence, selection: TextRange, editing:
 }
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
-internal fun markdownPresentation(source: AnnotatedString): AnnotatedString {
+internal fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
+    source,
+    MarkdownColors(Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
+)
+
+@Composable
+internal fun markdownPresentationThemed(source: AnnotatedString): AnnotatedString {
+    return markdownPresentation(source, rememberMarkdownPreviewColors())
+}
+
+@Composable
+internal fun rememberMarkdownPreviewColors(): MarkdownColors {
+    val scheme = MaterialTheme.colorScheme
+    return remember(scheme) {
+        MarkdownColors(
+            syntax = Color.Unspecified,
+            heading = scheme.primary,
+            highlight = scheme.tertiaryContainer.copy(alpha = 0.42f),
+            onHighlight = scheme.onSurface,
+            code = scheme.onSurfaceVariant.copy(alpha = 0.18f),
+        )
+    }
+}
+
+internal fun markdownPresentation(source: AnnotatedString, colors: MarkdownColors): AnnotatedString {
     val rewrites = markerRewrites(source, TextRange.Zero, editing = false)
     val offsets = MarkerOffsets(rewrites)
+    val styles = drawnStyles(source.text, rewrites, colors)
     var text = source.text
     rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
     return buildAnnotatedString {
         append(text)
+        styles.forEach { style ->
+            when (style) {
+                is MarkdownStyle.Span -> addStyle(style.style, style.start, style.end)
+                is MarkdownStyle.Paragraph -> addStyle(style.style, style.start, style.end)
+            }
+        }
         source.spanStyles.forEach { span ->
             val start = offsets.map(span.start)
             val end = offsets.map(span.end)
