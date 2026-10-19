@@ -9,12 +9,13 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import app.scribekey.ui.home.TranscriptLineHeight
 import app.scribekey.ui.home.TranscriptTextSize
 
@@ -99,7 +100,7 @@ internal class MarkdownOutputTransformation(
     private val bodyLineHeight: TextUnit = TranscriptLineHeight,
     private val trailingBlankLines: Int = 0,
     private val editing: Boolean = true,
-    /** Glyphs drawn into the text where flags and thoughts were made; never stored. */
+    /** Gaps drawn into the text where flags and thoughts were made, for their tiles; never stored. */
     private val marks: (String) -> List<MomentMark> = { emptyList() },
 ) : OutputTransformation {
 
@@ -107,8 +108,8 @@ internal class MarkdownOutputTransformation(
         val source = originalText.toString()
         val rewrites = markerRewrites(source, selection, editing)
         val offsets = MarkerOffsets(rewrites)
-        // Moment glyphs, placed in drawn coordinates. Each is an insertion, so a style starting at
-        // its offset takes it in and one ending there leaves it out: the glyph wears the word's style.
+        // Moment gaps, placed in drawn coordinates. Each is an insertion, so a style starting at its
+        // offset takes it in and one ending there leaves it out: the gap wears the word's style.
         val inserts = momentInserts(source, offsets, marks)
         val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight).map { style ->
             val start = style.start + inserts.insertedBefore(style.start)
@@ -124,35 +125,49 @@ internal class MarkdownOutputTransformation(
         // Descending, so each replacement's own indices are still the source's — everything before
         // it is untouched, and everything after it has already been dealt with.
         rewrites.asReversed().forEach { replace(it.start, it.end, it.replacement) }
-        inserts.asReversed().forEach { (at, glyph) -> replace(at, at, glyph) }
+        inserts.asReversed().forEach { (at, mark) -> replace(at, at, mark.glyph) }
         styles.forEach {
             when (it) {
                 is MarkdownStyle.Span -> addStyle(it.style, it.start, it.end)
                 is MarkdownStyle.Paragraph -> addStyle(it.style, it.start, it.end)
             }
         }
-        var shift = 0
-        inserts.forEach { (at, glyph) ->
-            addStyle(MOMENT_MARK_STYLE, at + shift, at + shift + glyph.length)
-            shift += glyph.length
-        }
+        momentGapStarts(inserts).forEach { (at, _) -> addStyle(MOMENT_GAP_STYLE, at, at + MOMENT_GAP.length) }
         // Output-only lines extend the field's own scroll range without changing the transcript.
         if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
     }
 }
 
-/** Each moment glyph at its drawn offset, in order. */
+/** Each moment, at the offset its gap is inserted at in the rewritten text, in order. */
 internal fun momentInserts(
     source: String,
     offsets: MarkerOffsets,
     marks: (String) -> List<MomentMark>,
-): List<Pair<Int, String>> = marks(source).map { offsets.map(it.offset) to it.glyph }.sortedBy { it.first }
+): List<Pair<Int, MomentMark>> = marks(source).map { offsets.map(it.offset) to it }.sortedBy { it.first }
 
-internal fun List<Pair<Int, String>>.insertedBefore(offset: Int): Int =
-    sumOf { (at, glyph) -> if (at < offset) glyph.length else 0 }
+internal fun List<Pair<Int, MomentMark>>.insertedBefore(offset: Int): Int =
+    sumOf { (at, mark) -> if (at < offset) mark.glyph.length else 0 }
 
-// A mark sits a little under the text's size, so it reads as a margin note on the word, not a word.
-private val MOMENT_MARK_STYLE = SpanStyle(fontSize = 0.8.em)
+/** Where each gap starts once every gap before it is in: its first character in the drawn text. */
+internal fun momentGapStarts(inserts: List<Pair<Int, MomentMark>>): List<Pair<Int, MomentMark>> {
+    var shift = 0
+    return inserts.map { (at, mark) -> (at + shift to mark).also { shift += mark.glyph.length } }
+}
+
+/** Each moment's gap in the text the field drew for this [selection] and [editing] state. */
+internal fun momentGaps(
+    source: String,
+    selection: TextRange,
+    editing: Boolean,
+    marks: (String) -> List<MomentMark>,
+): List<Pair<Int, MomentMark>> =
+    momentGapStarts(momentInserts(source, MarkerOffsets(markerRewrites(source, selection, editing)), marks))
+
+/** The width a moment's tile is given: the gap's em space drawn at this size. */
+@Suppress("HardcodedDpLiteral") // A text metric, in sp so the gap scales with the words around it.
+internal val MomentTileAdvance = 28.sp
+
+private val MOMENT_GAP_STYLE = SpanStyle(fontSize = MomentTileAdvance)
 
 @Composable
 internal fun rememberMarkdownTransformation(
