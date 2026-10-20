@@ -114,9 +114,10 @@ internal fun taskToggleAtDrawnOffset(
     source: String,
     selection: TextRange,
     drawnOffset: Int,
+    editing: Boolean = true,
 ): TextEdit? {
     var shift = 0
-    val taskRewrite = markerRewrites(source, selection).firstOrNull { rewrite ->
+    val taskRewrite = markerRewrites(source, selection, editing).firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {
@@ -155,8 +156,9 @@ internal fun taskToggleOnRelease(
     currentSource: String,
     selection: TextRange,
     drawnOffset: Int,
+    editing: Boolean = true,
 ): TextEdit? = if (currentSource == downSource) {
-    taskToggleAtDrawnOffset(currentSource, selection, drawnOffset).takeIf { it == downEdit }
+    taskToggleAtDrawnOffset(currentSource, selection, drawnOffset, editing).takeIf { it == downEdit }
 } else {
     null
 }

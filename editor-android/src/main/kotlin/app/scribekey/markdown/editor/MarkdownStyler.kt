@@ -9,13 +9,15 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import app.scribekey.data.SessionMoment
 import app.scribekey.ui.home.TranscriptLineHeight
 import app.scribekey.ui.home.TranscriptTextSize
 
@@ -100,28 +102,33 @@ internal class MarkdownOutputTransformation(
     private val bodyLineHeight: TextUnit = TranscriptLineHeight,
     private val trailingBlankLines: Int = 0,
     private val editing: Boolean = true,
-    /** Gaps drawn into the text where flags and thoughts were made, for their tiles; never stored. */
-    private val marks: (String) -> List<MomentMark> = { emptyList() },
+    /** Flagged sentences and the slots thought cards are drawn over; never stored. */
+    private val moments: (String) -> NoteMoments = { NoteMoments.None },
+    /** Each thought card's measured height, which its slot's line takes. */
+    private val cardHeight: (SessionMoment) -> TextUnit = { DefaultMomentCardHeight },
+    private val flagStyle: SpanStyle = SpanStyle(),
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
         val rewrites = markerRewrites(source, selection, editing)
         val offsets = MarkerOffsets(rewrites)
-        // Moment gaps, placed in drawn coordinates. Each is an insertion, so a style starting at its
-        // offset takes it in and one ending there leaves it out: the gap wears the word's style.
-        val inserts = momentInserts(source, offsets, marks)
+        val placed = moments(source)
+        // Card slots, placed in drawn coordinates. Each is an insertion, so a style starting at its
+        // offset takes it in and one ending there leaves it out.
+        val inserts = momentInserts(placed.cards, offsets)
+        val shifted = { offset: Int -> offset + inserts.insertedBefore(offset) }
         val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight).map { style ->
-            val start = style.start + inserts.insertedBefore(style.start)
-            val end = style.end + inserts.insertedBefore(style.end)
             when (style) {
-                is MarkdownStyle.Span -> style.copy(start = start, end = end)
-                is MarkdownStyle.Paragraph -> style.copy(start = start, end = end)
+                is MarkdownStyle.Span -> style.copy(start = shifted(style.start), end = shifted(style.end))
+                is MarkdownStyle.Paragraph -> style.copy(start = shifted(style.start), end = shifted(style.end))
             }
         }
         // Same length as the newline each one replaces, so the marker rewrites below still run in
-        // the source's own coordinates.
-        quietNewlines(source).forEach { replace(it, it + 1, QUIET_NEWLINE) }
+        // the source's own coordinates. A card's slot is a paragraph of its own, so a newline just
+        // before one falls on a paragraph boundary too.
+        (quietNewlines(source) + cardNewlines(source, placed.cards)).distinct()
+            .forEach { replace(it, it + 1, QUIET_NEWLINE) }
         // Descending, so each replacement's own indices are still the source's — everything before
         // it is untouched, and everything after it has already been dealt with.
         rewrites.asReversed().forEach { replace(it.start, it.end, it.replacement) }
@@ -132,47 +139,39 @@ internal class MarkdownOutputTransformation(
                 is MarkdownStyle.Paragraph -> addStyle(it.style, it.start, it.end)
             }
         }
-        momentGapStarts(inserts).forEach { (at, _) -> addStyle(MOMENT_GAP_STYLE, at, at + MOMENT_GAP.length) }
+        placed.flags.forEach { flag ->
+            val start = shifted(offsets.map(flag.start))
+            val end = shifted(offsets.map(flag.end))
+            if (end > start) addStyle(flagStyle, start, end)
+        }
+        momentSlotStarts(inserts).forEach { (at, mark) ->
+            addStyle(cardSlotParagraph(cardHeight(mark.moment)), at, at + mark.glyph.length)
+            addStyle(MOMENT_SLOT_STYLE, at, at + mark.glyph.length)
+        }
         // Output-only lines extend the field's own scroll range without changing the transcript.
         if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
     }
 }
 
-/** Each moment, at the offset its gap is inserted at in the rewritten text, in order. */
-internal fun momentInserts(
-    source: String,
-    offsets: MarkerOffsets,
-    marks: (String) -> List<MomentMark>,
-): List<Pair<Int, MomentMark>> = marks(source).map { offsets.map(it.offset) to it }.sortedBy { it.first }
+/**
+ * The slot's line is exactly the card's height. Untrimmed, because Compose trims a lone line's
+ * leading by default, which would leave the card hanging over the text below.
+ */
+private fun cardSlotParagraph(height: TextUnit) = ParagraphStyle(
+    lineHeight = height,
+    textIndent = TextIndent.None,
+    lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+)
 
-internal fun List<Pair<Int, MomentMark>>.insertedBefore(offset: Int): Int =
-    sumOf { (at, mark) -> if (at < offset) mark.glyph.length else 0 }
-
-/** Where each gap starts once every gap before it is in: its first character in the drawn text. */
-internal fun momentGapStarts(inserts: List<Pair<Int, MomentMark>>): List<Pair<Int, MomentMark>> {
-    var shift = 0
-    return inserts.map { (at, mark) -> (at + shift to mark).also { shift += mark.glyph.length } }
-}
-
-/** Each moment's gap in the text the field drew for this [selection] and [editing] state. */
-internal fun momentGaps(
-    source: String,
-    selection: TextRange,
-    editing: Boolean,
-    marks: (String) -> List<MomentMark>,
-): List<Pair<Int, MomentMark>> =
-    momentGapStarts(momentInserts(source, MarkerOffsets(markerRewrites(source, selection, editing)), marks))
-
-/** The width a moment's tile is given: the gap's em space drawn at this size. */
-@Suppress("HardcodedDpLiteral") // A text metric, in sp so the gap scales with the words around it.
-internal val MomentTileAdvance = 28.sp
-
-private val MOMENT_GAP_STYLE = SpanStyle(fontSize = MomentTileAdvance)
+// Not a design token: the slot holds a zero-width space, whose own size should never set the line.
+@Suppress("HardcodedDpLiteral")
+private val MOMENT_SLOT_STYLE = SpanStyle(fontSize = 1.sp)
 
 @Composable
 internal fun rememberMarkdownTransformation(
     trailingBlankLines: Int = 0,
-    marks: (String) -> List<MomentMark> = { emptyList() },
+    moments: (String) -> NoteMoments = { NoteMoments.None },
+    cardHeight: (SessionMoment) -> TextUnit = { DefaultMomentCardHeight },
     editing: Boolean = true,
 ): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
@@ -183,10 +182,17 @@ internal fun rememberMarkdownTransformation(
         onHighlight = scheme.onSurface,
         code = scheme.onSurfaceVariant.copy(alpha = CODE_BACKGROUND_ALPHA),
     )
+    // The Transcript view's flag fill, so a flagged sentence reads the same in both views.
+    val flagStyle = SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer)
     val transformation = rememberUpdatedState(
-        remember(colors, trailingBlankLines, marks, editing) {
+        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing) {
             MarkdownOutputTransformation(
-                colors, trailingBlankLines = trailingBlankLines, marks = marks, editing = editing,
+                colors,
+                trailingBlankLines = trailingBlankLines,
+                editing = editing,
+                moments = moments,
+                cardHeight = cardHeight,
+                flagStyle = flagStyle,
             )
         },
     )

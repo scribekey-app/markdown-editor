@@ -9,11 +9,17 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
 
-/** Observes checkbox taps without taking ordinary caret movement away from the text field. */
+/**
+ * Observes checkbox taps without taking ordinary caret movement away from the text field. [editing]
+ * and [slots] say what the field drew: which markers it showed, and where it inserted card slots,
+ * which the drawn offset is taken back out of before it is matched to a task.
+ */
 internal fun Modifier.taskCheckboxTaps(
     textState: TextFieldState,
     layoutResult: () -> TextLayoutResult?,
     onFormat: (TextEdit) -> Unit,
+    editing: () -> Boolean = { true },
+    slots: () -> List<Pair<Int, MomentMark>> = { emptyList() },
 ): Modifier = pointerInput(textState, onFormat) {
     awaitEachGesture {
         val down = awaitFirstDown(
@@ -22,16 +28,17 @@ internal fun Modifier.taskCheckboxTaps(
         )
         val source = textState.text.toString()
         val selection = textState.selection
-        val drawnOffset = layoutResult()?.getOffsetForPosition(down.position)
-        val edit = drawnOffset?.let { taskToggleAtDrawnOffset(source, selection, it) }
+        val withoutSlots = { drawn: Int -> withoutSlots(drawn, slots()) }
+        val drawnOffset = layoutResult()?.getOffsetForPosition(down.position)?.let(withoutSlots)
+        val edit = drawnOffset?.let { taskToggleAtDrawnOffset(source, selection, it, editing()) }
         if (edit != null) down.consume()
         val up = waitForUpOrCancellation(pass = PointerEventPass.Initial)
         val currentSource = textState.text.toString()
-        val releaseOffset = up?.let { layoutResult()?.getOffsetForPosition(it.position) }
+        val releaseOffset = up?.let { layoutResult()?.getOffsetForPosition(it.position) }?.let(withoutSlots)
         val releaseEdit = if (edit == null || releaseOffset == null) {
             null
         } else {
-            taskToggleOnRelease(source, edit, currentSource, textState.selection, releaseOffset)
+            taskToggleOnRelease(source, edit, currentSource, textState.selection, releaseOffset, editing())
         }
         if (releaseEdit != null && up != null) {
             up.consume()
@@ -39,3 +46,7 @@ internal fun Modifier.taskCheckboxTaps(
         }
     }
 }
+
+/** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
+internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, MomentMark>>): Int =
+    drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
