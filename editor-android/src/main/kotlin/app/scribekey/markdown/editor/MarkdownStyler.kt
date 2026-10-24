@@ -10,6 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.style.TextGeometricTransform
 import androidx.compose.ui.text.style.TextIndent
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -109,7 +110,8 @@ internal class MarkdownOutputTransformation(
     /** Each thought card's measured height, which its slot's line takes. */
     private val cardHeight: (SessionMoment) -> TextUnit = { DefaultMomentCardHeight },
     private val flagStyle: SpanStyle = SpanStyle(),
-    private val noteGlyphSize: TextUnit = TranscriptTextSize,
+    /** The width an inline moment mark reserves in its line. */
+    private val markSlotWidth: TextUnit = TranscriptTextSize,
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
@@ -149,7 +151,14 @@ internal class MarkdownOutputTransformation(
         }
         momentSlotStarts(inserts).forEach { (at, mark) ->
             if (mark.inline) {
-                addStyle(SpanStyle(fontSize = noteGlyphSize, letterSpacing = 0.sp), at, at + mark.glyph.length)
+                // Widened, never enlarged: a bigger font would stretch the line, lift its flag
+                // highlight off the words and float the mark above them.
+                val widen = TextGeometricTransform(scaleX = markSlotWidth.value / bodySize.value)
+                addStyle(
+                    SpanStyle(fontSize = bodySize, letterSpacing = 0.sp, textGeometricTransform = widen),
+                    at,
+                    at + mark.glyph.length,
+                )
             } else {
                 addStyle(cardSlotParagraph(cardHeight(mark.moment)), at, at + mark.glyph.length)
                 addStyle(MOMENT_SLOT_STYLE, at, at + mark.glyph.length)
@@ -182,7 +191,7 @@ internal fun rememberMarkdownTransformation(
     editing: Boolean = true,
 ): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
-    val noteGlyphSize = with(LocalDensity.current) { ScribeComponentSize.minimumTouch.toSp() }
+    val markSlotWidth = with(LocalDensity.current) { ScribeComponentSize.inlineMomentMarkSlot.toSp() }
     val colors = MarkdownColors(
         syntax = scheme.onSurfaceVariant.copy(alpha = SYNTAX_ALPHA),
         heading = scheme.primary,
@@ -193,7 +202,7 @@ internal fun rememberMarkdownTransformation(
     // The Transcript view's flag fill, so a flagged sentence reads the same in both views.
     val flagStyle = SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer)
     val transformation = rememberUpdatedState(
-        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing, noteGlyphSize) {
+        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing, markSlotWidth) {
             MarkdownOutputTransformation(
                 colors,
                 trailingBlankLines = trailingBlankLines,
@@ -201,7 +210,7 @@ internal fun rememberMarkdownTransformation(
                 moments = moments,
                 cardHeight = cardHeight,
                 flagStyle = flagStyle,
-                noteGlyphSize = noteGlyphSize,
+                markSlotWidth = markSlotWidth,
             )
         },
     )
