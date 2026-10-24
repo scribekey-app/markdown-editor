@@ -17,6 +17,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalDensity
+import app.scribekey.ui.designsystem.ScribeComponentSize
 import app.scribekey.data.SessionMoment
 import app.scribekey.ui.home.TranscriptLineHeight
 import app.scribekey.ui.home.TranscriptTextSize
@@ -107,6 +109,7 @@ internal class MarkdownOutputTransformation(
     /** Each thought card's measured height, which its slot's line takes. */
     private val cardHeight: (SessionMoment) -> TextUnit = { DefaultMomentCardHeight },
     private val flagStyle: SpanStyle = SpanStyle(),
+    private val noteGlyphSize: TextUnit = TranscriptTextSize,
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
@@ -145,8 +148,12 @@ internal class MarkdownOutputTransformation(
             if (end > start) addStyle(flagStyle, start, end)
         }
         momentSlotStarts(inserts).forEach { (at, mark) ->
-            addStyle(cardSlotParagraph(cardHeight(mark.moment)), at, at + mark.glyph.length)
-            addStyle(MOMENT_SLOT_STYLE, at, at + mark.glyph.length)
+            if (mark.inline) {
+                addStyle(SpanStyle(fontSize = noteGlyphSize, letterSpacing = 0.sp), at, at + mark.glyph.length)
+            } else {
+                addStyle(cardSlotParagraph(cardHeight(mark.moment)), at, at + mark.glyph.length)
+                addStyle(MOMENT_SLOT_STYLE, at, at + mark.glyph.length)
+            }
         }
         // Output-only lines extend the field's own scroll range without changing the transcript.
         if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
@@ -175,6 +182,7 @@ internal fun rememberMarkdownTransformation(
     editing: Boolean = true,
 ): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
+    val noteGlyphSize = with(LocalDensity.current) { ScribeComponentSize.minimumTouch.toSp() }
     val colors = MarkdownColors(
         syntax = scheme.onSurfaceVariant.copy(alpha = SYNTAX_ALPHA),
         heading = scheme.primary,
@@ -185,7 +193,7 @@ internal fun rememberMarkdownTransformation(
     // The Transcript view's flag fill, so a flagged sentence reads the same in both views.
     val flagStyle = SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer)
     val transformation = rememberUpdatedState(
-        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing) {
+        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing, noteGlyphSize) {
             MarkdownOutputTransformation(
                 colors,
                 trailingBlankLines = trailingBlankLines,
@@ -193,6 +201,7 @@ internal fun rememberMarkdownTransformation(
                 moments = moments,
                 cardHeight = cardHeight,
                 flagStyle = flagStyle,
+                noteGlyphSize = noteGlyphSize,
             )
         },
     )
