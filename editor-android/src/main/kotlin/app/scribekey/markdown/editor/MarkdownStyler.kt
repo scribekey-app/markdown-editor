@@ -68,7 +68,7 @@ private val HEADING_SCALE = listOf(H1_SCALE, H2_SCALE, H3_SCALE, H4_SCALE, H5_SC
  * visible so it can be edited, and dimming is what keeps it from competing with the words. Every
  * other line draws the symbol instead — see [markerRewrites].
  */
-private const val SYNTAX_ALPHA = 0.38f
+internal const val SYNTAX_ALPHA = 0.65f
 
 /** How far a highlight and a code background sit off the surface they are drawn on. */
 private const val HIGHLIGHT_ALPHA = 0.42f
