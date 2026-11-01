@@ -96,6 +96,8 @@ internal fun MarkdownWithDiagrams(
     style: TextStyle,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
+    /** The full-screen viewer's heading for a diagram here: the Document's title, where there is one. */
+    title: String = "",
 ) {
     val parts = remember(source) { markdownParts(source) }
     if (parts.none { it is MarkdownPart.Mermaid }) {
@@ -117,7 +119,7 @@ internal fun MarkdownWithDiagrams(
                 }
                 when (part) {
                     is MarkdownPart.Markdown -> fallback()
-                    is MarkdownPart.Mermaid -> MarkdownDiagram(part.source, width, renderer, fallback)
+                    is MarkdownPart.Mermaid -> MarkdownDiagram(part.source, title, width, renderer, fallback)
                 }
             }
         }
@@ -127,6 +129,7 @@ internal fun MarkdownWithDiagrams(
 @Composable
 private fun MarkdownDiagram(
     source: String,
+    title: String,
     maxWidth: Int,
     renderer: Lazy<MermaidRenderer>,
     fallback: @Composable () -> Unit,
@@ -139,7 +142,7 @@ private fun MarkdownDiagram(
             fallback()
         } else {
             val labels = remember(source) { mermaidLabels(source).joinToString(", ") }
-            DiagramImage(drawn.picture, stringResource(R.string.documents_diagram_description, labels))
+            DiagramImage(drawn.picture, stringResource(R.string.documents_diagram_description, labels), source, title)
         }
     }
 }
