@@ -33,7 +33,21 @@ internal const val CHECKED_GLYPH = "☑ "
  * Numbers are left alone: `3.` is already the symbol it stands for, and replacing it with anything
  * loses the number. Read-only fences hide their whole line; editing keeps them reachable.
  */
-internal fun markerRewrites(source: CharSequence, selection: TextRange, editing: Boolean = true): List<MarkerRewrite> {
+internal fun markerRewrites(
+    source: CharSequence,
+    selection: TextRange,
+    editing: Boolean = true,
+    /** Drawn ```mermaid fences, each shown as one [DIAGRAM_SLOT] with nothing of its own text. */
+    diagrams: List<DiagramSlot> = emptyList(),
+): List<MarkerRewrite> {
+    val markers = markdownMarkerRewrites(source, selection, editing)
+    if (diagrams.isEmpty()) return markers
+    val slots = diagrams.map { MarkerRewrite(it.start, it.end, DIAGRAM_SLOT) }
+    val outside = markers.filter { marker -> slots.none { marker.start < it.end && marker.end > it.start } }
+    return (outside + slots).sortedBy { it.start }
+}
+
+private fun markdownMarkerRewrites(source: CharSequence, selection: TextRange, editing: Boolean): List<MarkerRewrite> {
     val document = parseMarkdown(source)
     val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
     val blocks = document.lines.filterNot { it in editingLines }.mapNotNull { line ->

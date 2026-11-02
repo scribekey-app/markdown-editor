@@ -152,7 +152,7 @@ private fun MarkdownDiagram(
  * drawn or when it cannot be. Leaving cancels a render under way, which stops its JavaScript.
  */
 @Composable
-private fun rememberCachedDiagram(
+internal fun rememberCachedDiagram(
     source: String,
     maxWidth: Int,
     renderer: Lazy<MermaidRenderer>,
