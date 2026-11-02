@@ -112,11 +112,14 @@ internal class MarkdownOutputTransformation(
     private val flagStyle: SpanStyle = SpanStyle(),
     /** The width an inline moment mark reserves in its line. */
     private val markSlotWidth: TextUnit = TranscriptTextSize,
+    /** Drawn ```mermaid fences, each shown as a line as tall as its diagram, which is drawn over it. */
+    private val diagrams: (String) -> List<DiagramSlot> = { emptyList() },
 ) : OutputTransformation {
 
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
-        val rewrites = markerRewrites(source, selection, editing)
+        val drawnDiagrams = diagrams(source)
+        val rewrites = markerRewrites(source, selection, editing, drawnDiagrams)
         val offsets = MarkerOffsets(rewrites)
         val placed = moments(source)
         // Card slots, placed in drawn coordinates. Each is an insertion, so a style starting at its
@@ -132,7 +135,8 @@ internal class MarkdownOutputTransformation(
         // Same length as the newline each one replaces, so the marker rewrites below still run in
         // the source's own coordinates. A card's slot is a paragraph of its own, so a newline just
         // before one falls on a paragraph boundary too.
-        (quietNewlines(source) + cardNewlines(source, placed.cards)).distinct()
+        (quietNewlines(source) + cardNewlines(source, placed.cards) + diagramNewlines(source, drawnDiagrams))
+            .distinct()
             .forEach { replace(it, it + 1, QUIET_NEWLINE) }
         // Descending, so each replacement's own indices are still the source's — everything before
         // it is untouched, and everything after it has already been dealt with.
@@ -149,6 +153,18 @@ internal class MarkdownOutputTransformation(
             val end = shifted(offsets.map(flag.end))
             if (end > start) addStyle(flagStyle, start, end)
         }
+        addMomentSlotStyles(inserts)
+        drawnDiagrams.forEach { diagram ->
+            val at = offsets.map(diagram.start).let { it + inserts.insertedBefore(it, atOffset = true) }
+            addStyle(cardSlotParagraph(diagram.height), at, at + DIAGRAM_SLOT.length)
+            addStyle(MOMENT_SLOT_STYLE, at, at + DIAGRAM_SLOT.length)
+        }
+        // Output-only lines extend the field's own scroll range without changing the transcript.
+        if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
+    }
+
+    /** Each moment's slot: an inline mark's widened space, or a card's line as tall as the card. */
+    private fun TextFieldBuffer.addMomentSlotStyles(inserts: List<Pair<Int, MomentMark>>) {
         momentSlotStarts(inserts).forEach { (at, mark) ->
             if (mark.inline) {
                 // Widened, never enlarged: a bigger font would stretch the line, lift its flag
@@ -164,8 +180,6 @@ internal class MarkdownOutputTransformation(
                 addStyle(MOMENT_SLOT_STYLE, at, at + mark.glyph.length)
             }
         }
-        // Output-only lines extend the field's own scroll range without changing the transcript.
-        if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
     }
 }
 
@@ -189,6 +203,7 @@ internal fun rememberMarkdownTransformation(
     moments: (String) -> NoteMoments = { NoteMoments.None },
     cardHeight: (SessionMoment) -> TextUnit = { DefaultMomentCardHeight },
     editing: Boolean = true,
+    diagrams: (String) -> List<DiagramSlot> = { emptyList() },
 ): OutputTransformation {
     val scheme = MaterialTheme.colorScheme
     val markSlotWidth = with(LocalDensity.current) { ScribeComponentSize.inlineMomentMarkSlot.toSp() }
@@ -202,7 +217,7 @@ internal fun rememberMarkdownTransformation(
     // The Transcript view's flag fill, so a flagged sentence reads the same in both views.
     val flagStyle = SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer)
     val transformation = rememberUpdatedState(
-        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing, markSlotWidth) {
+        remember(colors, flagStyle, trailingBlankLines, moments, cardHeight, editing, markSlotWidth, diagrams) {
             MarkdownOutputTransformation(
                 colors,
                 trailingBlankLines = trailingBlankLines,
@@ -211,6 +226,7 @@ internal fun rememberMarkdownTransformation(
                 cardHeight = cardHeight,
                 flagStyle = flagStyle,
                 markSlotWidth = markSlotWidth,
+                diagrams = diagrams,
             )
         },
     )
