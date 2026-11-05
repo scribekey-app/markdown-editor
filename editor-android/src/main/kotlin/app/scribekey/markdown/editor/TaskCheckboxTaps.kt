@@ -7,6 +7,9 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextLayoutResult
 
 /**
@@ -50,3 +53,18 @@ internal fun Modifier.taskCheckboxTaps(
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, MomentMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
+
+/** The glyph tap is a pointer gesture, so TalkBack ticks the caret's task through this action instead. */
+internal fun Modifier.cursorTaskAction(edit: TextEdit?, label: String, onFormat: (TextEdit) -> Unit): Modifier =
+    if (edit == null) {
+        this
+    } else {
+        semantics {
+            customActions = listOf(
+                CustomAccessibilityAction(label) {
+                    onFormat(edit)
+                    true
+                },
+            )
+        }
+    }

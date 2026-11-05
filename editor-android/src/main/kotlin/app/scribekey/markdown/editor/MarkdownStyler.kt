@@ -19,6 +19,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
+import app.scribekey.ui.theme.resolveMutedContentColor
+import app.scribekey.ui.designsystem.LocalScribeSurfacePalette
 import app.scribekey.ui.designsystem.ScribeComponentSize
 import app.scribekey.data.SessionMoment
 import app.scribekey.ui.home.TranscriptLineHeight
@@ -208,7 +210,12 @@ internal fun rememberMarkdownTransformation(
     val scheme = MaterialTheme.colorScheme
     val markSlotWidth = with(LocalDensity.current) { ScribeComponentSize.inlineMomentMarkSlot.toSp() }
     val colors = MarkdownColors(
-        syntax = scheme.onSurfaceVariant.copy(alpha = SYNTAX_ALPHA),
+        // Muted, but held at text contrast on the sheet: markers are text a writer reads while editing.
+        syntax = resolveMutedContentColor(
+            content = scheme.onSurfaceVariant,
+            container = LocalScribeSurfacePalette.current.sessionSheet,
+            preferredAlpha = SYNTAX_ALPHA,
+        ),
         heading = scheme.primary,
         highlight = scheme.tertiaryContainer.copy(alpha = HIGHLIGHT_ALPHA),
         onHighlight = scheme.onSurface,
