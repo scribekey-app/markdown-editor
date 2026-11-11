@@ -75,4 +75,32 @@ class ListContinuationTest {
     fun `enter inside the marker only breaks the line`() {
         assertNull(listContinuation("- alpha", 1))
     }
+
+    /** What the field holds after backspace is pressed at [caret] and the marker rule has run. */
+    private fun typeBackspace(before: String, caret: Int): String {
+        val deleted = before.removeRange(caret - 1, caret)
+        val edit = listMarkerBackspace(before, TextRange(caret - 1, caret)) ?: return deleted
+        return edit.applyTo(deleted)
+    }
+
+    @Test
+    fun `backspace at the start of an item's text takes the whole marker`() {
+        assertEquals("todo", typeBackspace("- [ ] todo", 6))
+        assertEquals("alpha\n- beta", typeBackspace("- alpha\n- beta", 2))
+        assertEquals("1. alpha\nbeta", typeBackspace("1. alpha\n2. beta", 12))
+    }
+
+    @Test
+    fun `backspace on a marker keeps the indentation and leaves the cursor at the text`() {
+        assertEquals("  todo", typeBackspace("  - [x] todo", 8))
+        assertEquals(TextRange(2), listMarkerBackspace("  - [x] todo", TextRange(7, 8))?.selection)
+    }
+
+    @Test
+    fun `backspace anywhere else deletes one character`() {
+        assertNull(listMarkerBackspace("- alpha", TextRange(3, 4)))
+        assertNull(listMarkerBackspace("- alpha", TextRange(0, 1)))
+        assertNull(listMarkerBackspace("## alpha", TextRange(2, 3)))
+        assertNull(listMarkerBackspace("- alpha", TextRange(0, 2)))
+    }
 }

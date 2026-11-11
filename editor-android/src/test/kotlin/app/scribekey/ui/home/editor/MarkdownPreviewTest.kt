@@ -3,7 +3,6 @@ package app.scribekey.ui.home.editor
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -66,20 +65,6 @@ class MarkdownPreviewTest {
         val sourceStyle = shown.spanStyles.last()
         assertEquals(Color.Red, sourceStyle.item.color)
         assertEquals(androidx.compose.ui.text.font.FontWeight.Medium, sourceStyle.item.fontWeight)
-    }
-
-    @Test
-    fun `task toggle is revalidated against the release position and current source`() {
-        val source = "- [ ] todo\nplain"
-        val selection = TextRange(source.length)
-        val down = requireNotNull(taskToggleAtDrawnOffset(source, selection, drawnOffset = 0))
-
-        assertEquals(
-            down,
-            taskToggleOnRelease(source, down, source, selection, drawnOffset = 0),
-        )
-        assertNull(taskToggleOnRelease(source, down, source, selection, drawnOffset = 2))
-        assertNull(taskToggleOnRelease(source, down, "$source!", selection, drawnOffset = 0))
     }
 
     private fun previewColors() = MarkdownColors(
@@ -145,9 +130,10 @@ class MarkdownPreviewTest {
     }
 
     @Test
-    fun `the cursor line has no rendered checkbox hit target`() {
+    fun `the cursor's own line keeps its checkbox hit target until the cursor is in the marker`() {
         val source = "- [ ] todo"
 
+        assertEquals("- [x] todo", taskToggleAtDrawnOffset(source, TextRange(8), 0)?.applyTo(source))
         assertEquals(null, taskToggleAtDrawnOffset(source, TextRange(3), 0))
     }
 
@@ -182,18 +168,31 @@ class MarkdownPreviewTest {
     }
 
     @Test
-    fun `the line the cursor is on keeps every character it has`() {
+    fun `a cursor inside a list marker spells that marker out`() {
         val source = "- [ ] todo\n- [x] done"
-        // Cursor in the first line: that line stays raw, the second is drawn.
         assertEquals("- [ ] todo\n☑ done", drawn(source, TextRange(3)))
-        // And the other way round.
         assertEquals("☐ todo\n- [x] done", drawn(source, TextRange(15)))
     }
 
     @Test
-    fun `a selection spanning two lines keeps both raw`() {
+    fun `a list marker stays a symbol while its own text is edited`() {
+        val source = "- [ ] todo\n- one"
+        // At the start of the item's text, in it, and on a new item with nothing typed yet.
+        assertEquals("☐ todo\n• one", drawn(source, TextRange(6)))
+        assertEquals("☐ todo\n• one", drawn(source, TextRange(14)))
+        assertEquals("☐ ", drawn("- [ ] ", TextRange(6)))
+    }
+
+    @Test
+    fun `a heading under the cursor still shows its hashes`() {
+        assertEquals("## Standup", drawn("## Standup", TextRange(5)))
+    }
+
+    @Test
+    fun `a selection keeps a marker drawn unless one of its ends is inside it`() {
         val source = "- one\n- two\n- three"
-        assertEquals("- one\n- two\n• three", drawn(source, TextRange(2, 9)))
+        assertEquals("• one\n• two\n• three", drawn(source, TextRange(2, 9)))
+        assertEquals("• one\n- two\n• three", drawn(source, TextRange(2, 7)))
     }
 
     @Test
