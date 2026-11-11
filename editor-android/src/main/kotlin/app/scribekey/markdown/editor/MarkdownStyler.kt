@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 import app.scribekey.ui.theme.resolveMutedContentColor
@@ -298,8 +299,28 @@ internal fun drawnStyles(
                 is MarkdownStyle.Paragraph -> style.copy(start = start, end = end)
             }
         }
+        .plus(taskBoxStyles(rewrites, offsets, colors))
         .filter { it.end > it.start && it.end <= drawnLength }
 }
+
+/**
+ * Each drawn box at [TASK_BOX_SCALE], a ticked one in the heading colour. In drawn coordinates,
+ * because only a box that is drawn is enlarged: the raw `- [ ]` stays body size.
+ */
+private fun taskBoxStyles(
+    rewrites: List<MarkerRewrite>,
+    offsets: MarkerOffsets,
+    colors: MarkdownColors,
+): List<MarkdownStyle> = rewrites.mapNotNull { rewrite ->
+    val checked = rewrite.replacement.endsWith(CHECKED_GLYPH)
+    if (!checked && !rewrite.replacement.endsWith(UNCHECKED_GLYPH)) return@mapNotNull null
+    val box = offsets.map(rewrite.start) + rewrite.replacement.length - UNCHECKED_GLYPH.length
+    val color = if (checked) colors.heading else Color.Unspecified
+    MarkdownStyle.Span(SpanStyle(fontSize = TASK_BOX_SCALE.em, color = color), box, box + 1)
+}
+
+/** The box against its text: the glyph at body size is an 11 dp square, too slight to read as a control. */
+private const val TASK_BOX_SCALE = 1.25f
 
 private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: TextUnit): List<MarkdownStyle> =
     when (line.kind) {
@@ -321,7 +342,19 @@ private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: Tex
                 line.end,
             ),
         )
-        BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task -> emptyList()
+        // Done reads as done: struck through and stepped back, as a ticked item is everywhere else.
+        BlockKind.Task -> if (line.checked) {
+            listOf(
+                MarkdownStyle.Span(
+                    SpanStyle(color = colors.syntax, textDecoration = TextDecoration.LineThrough),
+                    line.markerEnd,
+                    line.end,
+                ),
+            )
+        } else {
+            emptyList()
+        }
+        BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered -> emptyList()
     }
 
 internal fun headingScale(level: Int): Float = HEADING_SCALE[(level - 1).coerceIn(0, HEADING_SCALE.lastIndex)]

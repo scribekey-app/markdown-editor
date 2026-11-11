@@ -25,10 +25,11 @@ internal const val CHECKED_GLYPH = "☑ "
 /**
  * Which markers the transcript draws as symbols, given where the cursor is.
  *
- * **The line the cursor is on keeps its raw characters.** That is the whole rule. Markdown source is
+ * **The line the cursor is on keeps its raw characters**, except a bullet or a box, which keep
+ * their symbol until the cursor moves into the marker itself ([staysDrawn]). Markdown source is
  * what is stored (ADR-0007) and what every export ships, so the characters have to stay reachable —
- * and they are reachable at exactly the moment anyone wants them, which is when the cursor is in
- * that line. Everywhere else a checklist looks like a checklist and a bullet looks like a bullet.
+ * and they are reachable at exactly the moment anyone wants them. Everywhere else a checklist looks
+ * like a checklist and a bullet looks like a bullet.
  *
  * Numbers are left alone: `3.` is already the symbol it stands for, and replacing it with anything
  * loses the number. Read-only fences hide their whole line; editing keeps them reachable.
@@ -50,7 +51,7 @@ internal fun markerRewrites(
 private fun markdownMarkerRewrites(source: CharSequence, selection: TextRange, editing: Boolean): List<MarkerRewrite> {
     val document = parseMarkdown(source)
     val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
-    val blocks = document.lines.filterNot { it in editingLines }.mapNotNull { line ->
+    val blocks = document.lines.filterNot { it in editingLines && !staysDrawn(it, selection) }.mapNotNull { line ->
         val indent = source.subSequence(line.start, line.start + line.indent).toString()
         val glyph = when (line.kind) {
             BlockKind.Heading -> ""
@@ -74,6 +75,16 @@ private fun markdownMarkerRewrites(source: CharSequence, selection: TextRange, e
             )
         }
     return (blocks + delimiters).sortedBy { it.start }
+}
+
+/**
+ * A bullet or a box stays a symbol on the cursor's own line, so writing a list never shows its
+ * syntax. The characters come back once either end of the selection is inside the marker.
+ */
+private fun staysDrawn(line: MarkdownLine, selection: TextRange): Boolean {
+    val marker = line.start until line.markerEnd
+    return (line.kind == BlockKind.Bullet || line.kind == BlockKind.Task) &&
+        selection.min !in marker && selection.max !in marker
 }
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
@@ -162,19 +173,6 @@ internal fun taskToggleAtSourceOffset(source: CharSequence, offset: Int, selecti
     val line = parseMarkdownLines(source, offset, offset).lineAt(offset)
     val box = taskBoxIndex(source, line) ?: return null
     return TextEdit(box + 1, box + 2, if (line.checked) " " else "x", selection)
-}
-
-internal fun taskToggleOnRelease(
-    downSource: String,
-    downEdit: TextEdit,
-    currentSource: String,
-    selection: TextRange,
-    drawnOffset: Int,
-    editing: Boolean = true,
-): TextEdit? = if (currentSource == downSource) {
-    taskToggleAtDrawnOffset(currentSource, selection, drawnOffset, editing).takeIf { it == downEdit }
-} else {
-    null
 }
 
 private fun taskBoxIndex(source: CharSequence, line: MarkdownLine): Int? =

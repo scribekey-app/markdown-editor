@@ -67,7 +67,26 @@ private fun continuationMarker(line: MarkdownLine, prefix: String): String {
 }
 
 /**
- * Runs [listContinuation] on the keystroke that inserts a newline.
+ * What backspace does at the start of a list item's text: the marker goes, whole, and the line is
+ * body text. The marker is drawn as one symbol there, so deleting one of its characters would leave
+ * the rest spelled out (`- [ ]todo`).
+ *
+ * [deleted] is the one character the keystroke removed, in [before]'s coordinates; the splice is in
+ * the coordinates of the text after it. Indentation stays.
+ */
+internal fun listMarkerBackspace(before: CharSequence, deleted: TextRange): TextEdit? {
+    val line = parseMarkdownLines(before, deleted.max, deleted.max).lineAt(deleted.max)
+    val inList = line.kind == BlockKind.Bullet ||
+        line.kind == BlockKind.Numbered ||
+        line.kind == BlockKind.Task
+    if (!inList || deleted.length != 1 || deleted.max != line.markerEnd) return null
+    val start = line.start + line.indent
+    return TextEdit(start = start, end = deleted.min, replacement = "", selection = TextRange(start))
+}
+
+/**
+ * Runs [listContinuation] on the keystroke that inserts a newline, and [listMarkerBackspace] on the
+ * one that deletes a character.
  *
  * It is an [InputTransformation] rather than a key handler because the marker has to be part of the
  * same change as the newline: one undo entry, one autosave snapshot, and no frame in which the new
@@ -80,11 +99,18 @@ private fun continuationMarker(line: MarkdownLine, prefix: String): String {
  */
 internal object ListContinuationTransformation : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
-        val caret = newlineCaret() ?: return
-        val edit = listContinuation(originalText, caret) ?: return
+        val edit = newlineCaret()?.let { listContinuation(originalText, it) }
+            ?: deletedCharacter()?.let { listMarkerBackspace(originalText, it) }
+            ?: return
         replace(edit.start, edit.end, edit.replacement)
         selection = edit.selection
     }
+}
+
+/** The one character this change deleted and nothing else, or null. */
+private fun TextFieldBuffer.deletedCharacter(): TextRange? {
+    if (changes.changeCount != 1) return null
+    return changes.getOriginalRange(0).takeIf { it.length == 1 && changes.getRange(0).collapsed }
 }
 
 /** Where the cursor was when this change inserted one newline and nothing else, or null. */

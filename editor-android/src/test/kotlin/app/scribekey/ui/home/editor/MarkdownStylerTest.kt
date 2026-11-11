@@ -205,4 +205,23 @@ class MarkdownStylerTest {
         val source = "\n\n## One\n\nbody\n\n- a\n- [ ] b\n\n1. c\n\n```\nx\n```\n\nend"
         quietNewlines(source).forEach { assertEquals('\n', source[it]) }
     }
+
+    @Test
+    fun `a ticked item's text is struck through and an open one's is left alone`() {
+        val source = "- [x] done\n- [ ] todo"
+        val struck = styles(source).filterIsInstance<MarkdownStyle.Span>()
+            .filter { it.style.textDecoration == androidx.compose.ui.text.style.TextDecoration.LineThrough }
+        assertEquals(listOf(6 to 10), struck.map { it.start to it.end })
+    }
+
+    @Test
+    fun `only a drawn box is enlarged, and a ticked one takes the heading colour`() {
+        val source = "  - [x] done\n- [ ] todo"
+        // The cursor is inside the second marker, so that one is spelled out and stays body size.
+        val rewrites = markerRewrites(source, androidx.compose.ui.text.TextRange(15))
+        val boxes = drawnStyles(source, rewrites, colors).filterIsInstance<MarkdownStyle.Span>()
+            .filter { it.style.fontSize.isEm }
+        assertEquals(listOf(2 to 3), boxes.map { it.start to it.end })
+        assertEquals(heading, boxes.single().style.color)
+    }
 }

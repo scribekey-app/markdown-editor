@@ -144,9 +144,20 @@ internal const val INDENT = "  "
 internal const val CODE_FENCE = "```"
 
 internal fun parseMarkdown(source: CharSequence): MarkdownDocument {
+    val last = lastParse
+    if (source is String && last != null && last.first == source) return last.second
     val lines = parseLines(source)
-    return MarkdownDocument(lines = lines, inline = parseInline(source, lines))
+    val document = MarkdownDocument(lines = lines, inline = parseInline(source, lines))
+    if (source is String) lastParse = source to document
+    return document
 }
+
+/**
+ * The last string parsed and its result. Drawing one keystroke asks for the same string's parse
+ * three times (markers, styles, quiet newlines); compared by content, so it can never be stale.
+ */
+@Volatile
+private var lastParse: Pair<String, MarkdownDocument>? = null
 
 /**
  * Only the lines from [startOffset] to [endOffset], and the inline runs on them, with offsets into
