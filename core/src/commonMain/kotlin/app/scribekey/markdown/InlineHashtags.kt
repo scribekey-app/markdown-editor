@@ -13,11 +13,15 @@ package app.scribekey.ui.home.editor
 internal data class InlineHashtag(val start: Int, val end: Int, val tag: String)
 
 /**
- * Segments of letters, marks, digits, `_` or `-`, joined by single `/`, and then a character that
- * cannot continue a tag (or the end of the text). The `#` must open the text or follow whitespace;
- * that is checked in code with [Char.isWhitespace], since ICU and the JVM can disagree on `\s`.
+ * Segments of letters, marks, digits, `_` or `-`, joined by single `/`, then any trailing `/` or `-`
+ * (not part of the tag), and then a character that cannot continue a tag (or the end of the text).
+ * The `#` must open the text or follow whitespace, optionally through [TAG_OPENERS]; that is
+ * checked in code with [Char.isWhitespace], since ICU and the JVM can disagree on `\s`.
  */
-private val HASHTAG = Regex("""#([\p{L}\p{M}\p{N}_-]+(?:/[\p{L}\p{M}\p{N}_-]+)*)(?![\p{L}\p{M}\p{N}_/-])""")
+private val HASHTAG = Regex("""#([\p{L}\p{M}\p{N}_-]+(?:/[\p{L}\p{M}\p{N}_-]+)*)[/-]*(?![\p{L}\p{M}\p{N}_/-])""")
+
+/** An opening bracket or emphasis marker a tag may sit just inside: `(#work)`, `**#work**`, `~~#old~~`. */
+private const val TAG_OPENERS = "(*~"
 
 /**
  * Every tag written inline: never in a code fence or a code span, never all digits, and never
@@ -31,13 +35,15 @@ internal fun inlineHashtags(source: CharSequence): List<InlineHashtag> {
     val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
     return HASHTAG.findAll(source).mapNotNull { match ->
         val start = match.range.first
-        val tag = match.groupValues[1]
-        val accepted = (start == 0 || source[start - 1].isWhitespace()) &&
+        val tag = match.groupValues[1].trimEnd('-', '/')
+        var opening = start
+        while (opening > 0 && source[opening - 1] in TAG_OPENERS) opening--
+        val accepted = (opening == 0 || source[opening - 1].isWhitespace()) &&
             tag.length <= MAX_TAG_LENGTH &&
             !tag.all(Char::isDigit) &&
             codeLines.none { start >= it.start && start <= it.end } &&
             codeSpans.none { start >= it.start && start < it.end }
-        if (accepted) InlineHashtag(start, match.range.last + 1, tag) else null
+        if (accepted) InlineHashtag(start, start + 1 + tag.length, tag) else null
     }.toList()
 }
 

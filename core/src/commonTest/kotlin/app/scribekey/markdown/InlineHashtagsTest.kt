@@ -91,8 +91,50 @@ class InlineHashtagsTest {
     }
 
     @Test
-    fun `hash inside bold markers is not a tag`() {
-        assertEquals(emptyList<String>(), tags("**#t**"))
+    fun `tag inside bold markers is a tag`() {
+        assertEquals(listOf(InlineHashtag(2, 7, "work")), inlineHashtags("**#work**"))
+    }
+
+    @Test
+    fun `tag inside italic or struck markers is a tag`() {
+        assertEquals(listOf("work", "old"), tags("*#work* and ~~#old~~"))
+    }
+
+    @Test
+    fun `tag after an opening bracket is a tag`() {
+        assertEquals(listOf(InlineHashtag(1, 6, "work")), inlineHashtags("(#work)"))
+    }
+
+    @Test
+    fun `heading link is not a tag`() {
+        assertEquals(emptyList<String>(), tags("see [[#Heading]]"))
+    }
+
+    @Test
+    fun `bracket or marker inside a word is not an opening`() {
+        assertEquals(emptyList<String>(), tags("f(#x) a**#b**"))
+    }
+
+    @Test
+    fun `trailing hyphen is not part of the tag`() {
+        assertEquals(listOf(InlineHashtag(0, 5, "todo")), inlineHashtags("#todo- next"))
+    }
+
+    @Test
+    fun `trailing slash is not part of the tag`() {
+        assertEquals(listOf(InlineHashtag(0, 5, "work")), inlineHashtags("#work/"))
+        assertEquals(listOf("a/b"), tags("#a/b/- end"))
+    }
+
+    @Test
+    fun `hyphens alone are not a tag`() {
+        assertEquals(emptyList<String>(), tags("#--"))
+    }
+
+    @Test
+    fun `digit-led and hex-looking tags are tags, as in Obsidian`() {
+        // Obsidian's one rule on digits is that a tag is not all digits; #bad or #cafe would also read as hex.
+        assertEquals(listOf("2nd", "ff6600"), tags("#2nd and #ff6600"))
     }
 
     @Test
@@ -101,7 +143,7 @@ class InlineHashtagsTest {
     }
 
     @Test
-    fun `trailing slash is not a tag`() {
+    fun `all digits before a trailing slash is not a tag`() {
         assertEquals(emptyList<String>(), tags("#2024/"))
     }
 
