@@ -98,10 +98,12 @@ internal fun MarkdownWithDiagrams(
     color: Color = Color.Unspecified,
     /** The full-screen viewer's heading for a diagram here: the Document's title, where there is one. */
     title: String = "",
+    /** Applies a tick or a move to [source]. Null leaves the text read-only. */
+    onEdit: ((TextEdit) -> Unit)? = null,
 ) {
     val parts = remember(source) { markdownParts(source) }
     if (parts.none { it is MarkdownPart.Mermaid }) {
-        Text(markdownPresentationThemed(AnnotatedString(source)), modifier, color = color, style = style)
+        ReaderPartText(source, 0, source, style, color, onEdit, modifier)
         return
     }
     val context = LocalContext.current
@@ -118,7 +120,8 @@ internal fun MarkdownWithDiagrams(
                     Text(shown, color = color, style = style)
                 }
                 when (part) {
-                    is MarkdownPart.Markdown -> fallback()
+                    is MarkdownPart.Markdown ->
+                        ReaderPartText(source, part.start, text.removeSuffix("\n"), style, color, onEdit)
                     is MarkdownPart.Mermaid -> MarkdownDiagram(part.source, title, width, renderer, fallback)
                 }
             }

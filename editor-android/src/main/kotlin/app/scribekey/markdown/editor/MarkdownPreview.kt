@@ -108,6 +108,8 @@ internal fun rememberMarkdownPreviewColors(): MarkdownColors {
             highlight = scheme.tertiaryContainer.copy(alpha = 0.42f),
             onHighlight = scheme.onSurface,
             code = scheme.onSurfaceVariant.copy(alpha = 0.18f),
+            done = scheme.onSurfaceVariant,
+            tag = scheme.tertiary,
         )
     }
 }
@@ -140,9 +142,11 @@ internal fun taskToggleAtDrawnOffset(
     selection: TextRange,
     drawnOffset: Int,
     editing: Boolean = true,
+    /** The diagrams the field drew, so offsets below one land where they were drawn. */
+    diagrams: List<DiagramSlot> = emptyList(),
 ): TextEdit? {
     var shift = 0
-    val taskRewrite = markerRewrites(source, selection, editing).firstOrNull { rewrite ->
+    val taskRewrite = markerRewrites(source, selection, editing, diagrams).firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {

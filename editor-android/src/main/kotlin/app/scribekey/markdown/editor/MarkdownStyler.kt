@@ -7,6 +7,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.ParagraphStyle
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.LineHeightStyle
@@ -48,6 +50,10 @@ internal data class MarkdownColors(
     val highlight: Color,
     val onHighlight: Color,
     val code: Color,
+    /** A ticked item's text where it is only read; unspecified takes [syntax]. */
+    val done: Color = Color.Unspecified,
+    /** An inline `#tag`, `#` included; unspecified draws none. */
+    val tag: Color = Color.Unspecified,
 )
 
 /**
@@ -221,6 +227,7 @@ internal fun rememberMarkdownTransformation(
         highlight = scheme.tertiaryContainer.copy(alpha = HIGHLIGHT_ALPHA),
         onHighlight = scheme.onSurface,
         code = scheme.onSurfaceVariant.copy(alpha = CODE_BACKGROUND_ALPHA),
+        tag = scheme.tertiary,
     )
     // The Transcript view's flag fill, so a flagged sentence reads the same in both views.
     val flagStyle = SpanStyle(color = scheme.onTertiaryContainer, background = scheme.tertiaryContainer)
@@ -268,6 +275,9 @@ internal fun markdownStyles(
     }
     document.lines.forEach { line -> styles += lineStyles(line, colors, bodySize) }
     document.inline.forEach { span -> styles += emphasisStyle(span, colors) }
+    if (colors.tag.isSpecified) {
+        inlineHashtags(source).forEach { styles += MarkdownStyle.Span(SpanStyle(color = colors.tag), it.start, it.end) }
+    }
     styles += syntaxStyles(document, colors.syntax)
     return styles.filter { it.end > it.start && it.end <= source.length }
 }
@@ -346,7 +356,10 @@ private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: Tex
         BlockKind.Task -> if (line.checked) {
             listOf(
                 MarkdownStyle.Span(
-                    SpanStyle(color = colors.syntax, textDecoration = TextDecoration.LineThrough),
+                    SpanStyle(
+                        color = colors.done.takeOrElse { colors.syntax },
+                        textDecoration = TextDecoration.LineThrough,
+                    ),
                     line.markerEnd,
                     line.end,
                 ),
