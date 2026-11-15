@@ -5,8 +5,8 @@ package app.scribekey.ui.home.editor
 import androidx.compose.ui.text.TextRange
 
 /**
- * The list item whose drawn bullet or box covers [drawnOffset], as its source line. Null off a
- * glyph, and on a numbered item, which draws its number as written and so has none.
+ * The list item whose drawn bullet, box or number covers [drawnOffset], as its source line. Null
+ * off them. A number is drawn as written, so it is found in the source rather than among the glyphs.
  */
 internal fun listGlyphLineAt(
     source: String,
@@ -15,13 +15,14 @@ internal fun listGlyphLineAt(
     selection: TextRange = TextRange.Zero,
     diagrams: List<DiagramSlot> = emptyList(),
 ): MarkdownLine? {
+    val rewrites = markerRewrites(source, selection, editing, diagrams)
     var shift = 0
-    val hit = markerRewrites(source, selection, editing, diagrams).firstOrNull { rewrite ->
+    val hit = rewrites.firstOrNull { rewrite ->
         val drawnEnd = rewrite.start + shift + rewrite.replacement.length
         val glyph = GLYPHS.firstOrNull { rewrite.replacement.endsWith(it) }
         shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
         glyph != null && drawnOffset in (drawnEnd - glyph.length) until drawnEnd
-    } ?: return null
+    } ?: return listNumberLineAt(source, sourceOffsetAtDrawn(rewrites, drawnOffset))
     return parseMarkdown(source).lineAt(hit.start).takeIf { it.kind == BlockKind.Bullet || it.kind == BlockKind.Task }
 }
 

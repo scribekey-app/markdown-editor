@@ -48,6 +48,17 @@ internal fun listItemDrop(source: String, at: Int, target: Int): ListItemDrop? {
 /** Whether [line] is an item [moveListItem] moves: a bullet, task or numbered line, `1)` included. */
 internal fun isListItemLine(source: String, line: MarkdownLine): Boolean = ListLines(source, listOf(line)).isItem(0)
 
+/**
+ * The numbered item whose `1.` or `1)` holds source offset [at], up to just past its delimiter,
+ * where a tap on the delimiter's right half lands. Null anywhere else.
+ */
+internal fun listNumberLineAt(source: String, at: Int): MarkdownLine? {
+    val list = ListLines(source, parseMarkdown(source).lines)
+    val index = list.indexAt(at.coerceIn(0, source.length))
+    val number = list.numberAt(index) ?: return null
+    return list.lines[index].takeIf { at in it.start..number.last + 1 }
+}
+
 /** `1.` and `1)` alike; the parser only reads the first, and a move must keep either. */
 private val NUMBER_MARKER = Regex("""[ \t]*(\d{1,9}[.)])[ \t]+""")
 
@@ -70,7 +81,7 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
 
     fun isItem(index: Int): Boolean = lines[index].kind in ITEM_KINDS || numberAt(index) != null
 
-    private fun numberAt(index: Int): IntRange? {
+    fun numberAt(index: Int): IntRange? {
         val line = lines[index]
         if (line.kind != BlockKind.Body && line.kind != BlockKind.Numbered) return null
         val match = NUMBER_MARKER.matchAt(source, line.start)?.takeIf { it.range.last < line.end }

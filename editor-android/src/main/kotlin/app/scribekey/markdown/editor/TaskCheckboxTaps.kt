@@ -62,14 +62,20 @@ internal fun Modifier.taskCheckboxTaps(
                 val releaseEdit = edit?.takeIf { toggleAt(press.up.position) == it }
                 when {
                     releaseEdit != null -> onFormat(releaseEdit)
-                    // A bullet's tap, which the consumed down took from the field: after the marker, as
-                    // a typing caret goes, so the line's syntax stays hidden.
-                    edit == null -> drag.placeCaret(textState, item.markerEnd)
+                    edit == null -> drag.placeCaret(textState, tapCaret(item, drawnAt(press.up.position), toSource))
                 }
             }
         }
     }
 }.listItemDropLine(drag)
+
+/**
+ * Where the caret goes for a tap on [item]'s glyph, which the consumed down took from the field. A
+ * bullet's goes after the marker, as a typing caret does, so the line's syntax stays hidden; a number
+ * is drawn as written, so its tap lands where it was drawn, [tapped], to edit the number itself.
+ */
+private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): Int =
+    if (item.kind == BlockKind.Bullet || tapped == null) item.markerEnd else toSource(tapped)
 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, MomentMark>>): Int =
