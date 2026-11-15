@@ -326,11 +326,18 @@ private fun taskBoxStyles(
     if (!checked && !rewrite.replacement.endsWith(UNCHECKED_GLYPH)) return@mapNotNull null
     val box = offsets.map(rewrite.start) + rewrite.replacement.length - UNCHECKED_GLYPH.length
     val color = if (checked) colors.heading else Color.Unspecified
-    MarkdownStyle.Span(SpanStyle(fontSize = TASK_BOX_SCALE.em, color = color), box, box + 1)
-}
+    listOf(
+        MarkdownStyle.Span(SpanStyle(fontSize = TASK_BOX_SCALE.em, color = color), box, box + 1),
+        // The space after the box carries the gap, so the text does not crowd the box it sits beside.
+        MarkdownStyle.Span(SpanStyle(letterSpacing = TASK_BOX_GAP.em), box + 1, box + 2),
+    )
+}.flatten()
 
-/** The box against its text: the glyph at body size is an 11 dp square, too slight to read as a control. */
-private const val TASK_BOX_SCALE = 1.25f
+/** The box against its text: at 1.25× it still read as a glyph, not a control to tap. */
+private const val TASK_BOX_SCALE = 1.5f
+
+/** Extra space after the box, in body ems. A wrapped line's indent (`TASK_INDENT`) includes it. */
+private const val TASK_BOX_GAP = 0.25f
 
 private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: TextUnit): List<MarkdownStyle> =
     when (line.kind) {

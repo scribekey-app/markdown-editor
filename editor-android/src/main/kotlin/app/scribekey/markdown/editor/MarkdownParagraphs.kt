@@ -15,7 +15,8 @@ import androidx.compose.ui.unit.em
 // 1.4 em for all three pushed a bullet's second line well past its first.
 private val BULLET_INDENT = 0.62.em
 private val NUMBERED_INDENT = 1.15.em
-private val TASK_INDENT = 1.3.em
+// The box at 1.5× and its gap; change it with TASK_BOX_SCALE and TASK_BOX_GAP in MarkdownStyler.
+private val TASK_INDENT = 1.75.em
 
 /**
  * Drawn in place of a newline that falls on a paragraph boundary.
