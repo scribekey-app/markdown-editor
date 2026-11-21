@@ -19,6 +19,12 @@ object PhoneUnicode {
     /** General category N (Nd, Nl, No). */
     fun isNumber(cp: Int): Boolean = cp in DECIMAL_DIGITS || cp in OTHER_NUMBERS
 
+    /** General category Lu: the phone's `\p{Lu}`. */
+    fun isUppercaseLetter(cp: Int): Boolean = cp in UPPERCASE_LETTERS
+
+    /** General category Ll: the phone's `\p{Ll}`. */
+    fun isLowercaseLetter(cp: Int): Boolean = cp in LOWERCASE_LETTERS
+
     /**
      * The phone's `\w` (alphabetic, a mark, a decimal digit, a connector, ZWNJ or ZWJ), dumped from
      * the API 36 emulator on 17 Nov 2026 (#1773). Not [isWordBoundary]'s set, which passes over
@@ -111,6 +117,8 @@ private const val HEX = 16
 private val LETTERS by lazy { RangeTable(LETTER_DATA) }
 private val DECIMAL_DIGITS by lazy { RangeTable(DECIMAL_DIGIT_DATA) }
 private val OTHER_NUMBERS by lazy { RangeTable(OTHER_NUMBER_DATA) }
+private val UPPERCASE_LETTERS by lazy { RangeTable(UPPERCASE_LETTER_DATA) }
+private val LOWERCASE_LETTERS by lazy { RangeTable(LOWERCASE_LETTER_DATA) }
 private val NO_SPACE_SCRIPTS by lazy { RangeTable(NO_SPACE_SCRIPT_DATA) }
 private val WORD by lazy { RangeTable(WORD_DATA) }
 private val BOUNDARY_WORD by lazy { RangeTable(BOUNDARY_WORD_DATA) }
@@ -253,6 +261,45 @@ private const val OTHER_NUMBER_DATA =
     "10f51-10f54 10fc5-10fcb 11052-11065 111e1-111f4 1173a-1173b 118ea-118f2 11c5a-11c6c 11fc0-11fd4 " +
     "12400-1246e 16b5b-16b61 16e80-16e96 1d2c0-1d2d3 1d2e0-1d2f3 1d360-1d378 1e8c7-1e8cf 1ec71-1ecab " +
     "1ecad-1ecaf 1ecb1-1ecb4 1ed01-1ed2d 1ed2f-1ed3d 1f100-1f10c"
+
+// `\p{Lu}` and `\p{Ll}` matched one code point at a time by the regex engine on the API 36 emulator
+// (`dalvikvm64`, 0..10FFFF, #2059), for the Dictionary's case-boundary split.
+private const val UPPERCASE_LETTER_DATA =
+    "41-5a c0-d6 d8-de 100-136/2 139-147/2 14a-176/2 178-179 17b-17d/2 181-182 184 186-187 189-18b 18e-191 " +
+    "193-194 196-198 19c-19d 19f-1a0 1a2-1a4/2 1a6-1a7 1a9 1ac 1ae-1af 1b1-1b3 1b5 1b7-1b8 1bc 1c4 1c7 1ca " +
+    "1cd-1db/2 1de-1ee/2 1f1 1f4 1f6-1f8 1fa-232/2 23a-23b 23d-23e 241 243-246 248-24e/2 370-372/2 376 37f " +
+    "386 388-38a 38c 38e-38f 391-3a1 3a3-3ab 3cf 3d2-3d4 3d8-3ee/2 3f4 3f7 3f9-3fa 3fd-42f 460-480/2 " +
+    "48a-4be/2 4c0-4c1 4c3-4cd/2 4d0-52e/2 531-556 10a0-10c5 10c7 10cd 13a0-13f5 1c89 1c90-1cba 1cbd-1cbf " +
+    "1e00-1e94/2 1e9e-1efe/2 1f08-1f0f 1f18-1f1d 1f28-1f2f 1f38-1f3f 1f48-1f4d 1f59-1f5f/2 1f68-1f6f " +
+    "1fb8-1fbb 1fc8-1fcb 1fd8-1fdb 1fe8-1fec 1ff8-1ffb 2102 2107 210b-210d 2110-2112 2115 2119-211d " +
+    "2124-2128/2 212a-212d 2130-2133 213e-213f 2145 2183 2c00-2c2f 2c60 2c62-2c64 2c67-2c6b/2 2c6d-2c70 2c72 " +
+    "2c75 2c7e-2c80 2c82-2ce2/2 2ceb-2ced/2 2cf2 a640-a66c/2 a680-a69a/2 a722-a72e/2 a732-a76e/2 a779-a77b/2 " +
+    "a77d-a77e a780-a786/2 a78b-a78d/2 a790-a792/2 a796-a7a8/2 a7aa-a7ae a7b0-a7b4 a7b6-a7c2/2 a7c4-a7c7 " +
+    "a7c9 a7cb-a7cc a7d0 a7d6-a7dc/2 a7f5 ff21-ff3a 10400-10427 104b0-104d3 10570-1057a 1057c-1058a " +
+    "1058c-10592 10594-10595 10c80-10cb2 10d50-10d65 118a0-118bf 16e40-16e5f 1d400-1d419 1d434-1d44d " +
+    "1d468-1d481 1d49c 1d49e-1d49f 1d4a2 1d4a5-1d4a6 1d4a9-1d4ac 1d4ae-1d4b5 1d4d0-1d4e9 1d504-1d505 " +
+    "1d507-1d50a 1d50d-1d514 1d516-1d51c 1d538-1d539 1d53b-1d53e 1d540-1d544 1d546 1d54a-1d550 1d56c-1d585 " +
+    "1d5a0-1d5b9 1d5d4-1d5ed 1d608-1d621 1d63c-1d655 1d670-1d689 1d6a8-1d6c0 1d6e2-1d6fa 1d71c-1d734 " +
+    "1d756-1d76e 1d790-1d7a8 1d7ca 1e900-1e921"
+
+private const val LOWERCASE_LETTER_DATA =
+    "61-7a b5 df-f6 f8-ff 101-135/2 137-138 13a-146/2 148-149 14b-177/2 17a-17c/2 17e-180 183-185/2 188 " +
+    "18c-18d 192 195 199-19b 19e 1a1-1a5/2 1a8 1aa-1ab 1ad 1b0 1b4-1b6/2 1b9-1ba 1bd-1bf 1c6 1c9 1cc-1da/2 " +
+    "1dc-1dd 1df-1ed/2 1ef-1f0 1f3-1f5/2 1f9-231/2 233-239 23c 23f-240 242 247-24d/2 24f-293 295-2af " +
+    "371-373/2 377 37b-37d 390 3ac-3ce 3d0-3d1 3d5-3d7 3d9-3ed/2 3ef-3f3 3f5 3f8 3fb-3fc 430-45f 461-481/2 " +
+    "48b-4bf/2 4c2-4cc/2 4ce-4cf 4d1-52f/2 560-588 10d0-10fa 10fd-10ff 13f8-13fd 1c80-1c88 1c8a 1d00-1d2b " +
+    "1d6b-1d77 1d79-1d9a 1e01-1e93/2 1e95-1e9d 1e9f-1efd/2 1eff-1f07 1f10-1f15 1f20-1f27 1f30-1f37 1f40-1f45 " +
+    "1f50-1f57 1f60-1f67 1f70-1f7d 1f80-1f87 1f90-1f97 1fa0-1fa7 1fb0-1fb4 1fb6-1fb7 1fbe 1fc2-1fc4 " +
+    "1fc6-1fc7 1fd0-1fd3 1fd6-1fd7 1fe0-1fe7 1ff2-1ff4 1ff6-1ff7 210a 210e-210f 2113 212f 2134 2139 " +
+    "213c-213d 2146-2149 214e 2184 2c30-2c5f 2c61 2c65-2c66 2c68-2c6c/2 2c71 2c73-2c74 2c76-2c7b 2c81-2ce1/2 " +
+    "2ce3-2ce4 2cec-2cee/2 2cf3 2d00-2d25 2d27 2d2d a641-a66d/2 a681-a69b/2 a723-a72d/2 a72f-a731 " +
+    "a733-a76f/2 a771-a778 a77a-a77c/2 a77f-a787/2 a78c-a78e/2 a791 a793-a795 a797-a7a9/2 a7af a7b5-a7c3/2 " +
+    "a7c8-a7ca/2 a7cd a7d1-a7db/2 a7f6 a7fa ab30-ab5a ab60-ab68 ab70-abbf fb00-fb06 fb13-fb17 ff41-ff5a " +
+    "10428-1044f 104d8-104fb 10597-105a1 105a3-105b1 105b3-105b9 105bb-105bc 10cc0-10cf2 10d70-10d85 " +
+    "118c0-118df 16e60-16e7f 1d41a-1d433 1d44e-1d454 1d456-1d467 1d482-1d49b 1d4b6-1d4b9 1d4bb 1d4bd-1d4c3 " +
+    "1d4c5-1d4cf 1d4ea-1d503 1d51e-1d537 1d552-1d56b 1d586-1d59f 1d5ba-1d5d3 1d5ee-1d607 1d622-1d63b " +
+    "1d656-1d66f 1d68a-1d6a5 1d6c2-1d6da 1d6dc-1d6e1 1d6fc-1d714 1d716-1d71b 1d736-1d74e 1d750-1d755 " +
+    "1d770-1d788 1d78a-1d78f 1d7aa-1d7c2 1d7c4-1d7c9 1d7cb 1df00-1df09 1df0b-1df1e 1df25-1df2a 1e922-1e943"
 
 private const val NO_SPACE_SCRIPT_DATA =
     "e01-e3a e40-e5b e81-e82 e84 e86-e8a e8c-ea3 ea5 ea7-ebd ec0-ec4 ec6 ec8-ece ed0-ed9 edc-edf 1000-109f " +
