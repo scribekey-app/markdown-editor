@@ -32,6 +32,18 @@ object PhoneUnicode {
      */
     fun isWordChar(cp: Int): Boolean = cp in WORD
 
+    /**
+     * The phone's `Char.isWhitespace()`, what its `trim()` and `isBlank()` read: Java's white space and
+     * the space separators. U+001C to U+001F and U+180E are white space; U+0085 is not.
+     */
+    fun isWhitespace(c: Char): Boolean = c.code in WHITESPACE
+
+    /**
+     * The phone's regex `\s`, Unicode White_Space: U+0085 is one; U+001C to U+001F and U+180E are not.
+     * The JDK and Kotlin/Native read `\s` as ASCII only.
+     */
+    fun isRegexWhitespace(c: Char): Boolean = c.code in REGEX_WHITESPACE
+
     /** Script Han, Hiragana, Katakana, Hangul, Thai, Lao, Khmer or Myanmar: written without spaces between words. */
     fun isNoSpaceScript(cp: Int): Boolean = cp in NO_SPACE_SCRIPTS
 
@@ -120,6 +132,8 @@ private val OTHER_NUMBERS by lazy { RangeTable(OTHER_NUMBER_DATA) }
 private val UPPERCASE_LETTERS by lazy { RangeTable(UPPERCASE_LETTER_DATA) }
 private val LOWERCASE_LETTERS by lazy { RangeTable(LOWERCASE_LETTER_DATA) }
 private val NO_SPACE_SCRIPTS by lazy { RangeTable(NO_SPACE_SCRIPT_DATA) }
+private val WHITESPACE by lazy { RangeTable("9-d 1c-20 a0 1680 180e 2000-200a 2028-2029 202f 205f 3000") }
+private val REGEX_WHITESPACE by lazy { RangeTable("9-d 20 85 a0 1680 2000-200a 2028-2029 202f 205f 3000") }
 private val WORD by lazy { RangeTable(WORD_DATA) }
 private val BOUNDARY_WORD by lazy { RangeTable(BOUNDARY_WORD_DATA) }
 private val BOUNDARY_PASSED_OVER by lazy { RangeTable(BOUNDARY_PASSED_OVER_DATA) }
