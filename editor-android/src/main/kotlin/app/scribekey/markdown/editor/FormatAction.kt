@@ -1,5 +1,13 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.Emphasis
+import app.scribekey.markdown.DEFAULT_HEADING_LEVEL
+import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.toggleBlock
+import app.scribekey.markdown.indentLines
+import app.scribekey.markdown.toggleCodeBlock
+import app.scribekey.markdown.ActiveFormats
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import app.scribekey.ui.icons.AppIcons
@@ -76,12 +84,12 @@ internal fun FormatAction.directEdit(source: String, selection: TextRange): Text
     FormatAction.Highlight -> toggleEmphasis(source, selection, Emphasis.Highlight)
     FormatAction.Strikethrough -> toggleEmphasis(source, selection, Emphasis.Strikethrough)
     FormatAction.InlineCode -> toggleEmphasis(source, selection, Emphasis.Code)
-    FormatAction.Bullet -> toggleBlock(source, selection, BlockKind.Bullet)
-    FormatAction.Numbered -> toggleBlock(source, selection, BlockKind.Numbered)
-    FormatAction.Checklist -> toggleBlock(source, selection, BlockKind.Task)
-    FormatAction.CodeBlock -> toggleCodeBlock(source, selection)
-    FormatAction.Indent -> indentLines(source, selection, increase = true)
-    FormatAction.Outdent -> indentLines(source, selection, increase = false)
+    FormatAction.Bullet -> toggleBlock(source, selection.toSourceRange(), BlockKind.Bullet)
+    FormatAction.Numbered -> toggleBlock(source, selection.toSourceRange(), BlockKind.Numbered)
+    FormatAction.Checklist -> toggleBlock(source, selection.toSourceRange(), BlockKind.Task)
+    FormatAction.CodeBlock -> toggleCodeBlock(source, selection.toSourceRange())
+    FormatAction.Indent -> indentLines(source, selection.toSourceRange(), increase = true)
+    FormatAction.Outdent -> indentLines(source, selection.toSourceRange(), increase = false)
 }
 
 /**

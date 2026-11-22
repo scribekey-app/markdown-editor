@@ -1,5 +1,11 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.input.TextFieldState
@@ -38,7 +44,9 @@ internal fun Modifier.taskCheckboxTaps(
         // The box is at the line's start, so a tap up to the reach to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - drag.reach.toPx()).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
-                drawnAt(point)?.let { taskToggleAtDrawnOffset(source, selection, it, editing(), diagrams) }
+                drawnAt(point)?.let {
+                    taskToggleAtDrawnOffset(source, selection.toSourceRange(), it, editing(), diagrams.asRewrites())
+                }
             }
         }
         val edit = toggleAt(down.position)
@@ -46,7 +54,7 @@ internal fun Modifier.taskCheckboxTaps(
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) return@awaitEachGesture
         down.consume()
-        val rewrites = markerRewrites(source, selection, editing(), diagrams)
+        val rewrites = markerRewrites(source, selection.toSourceRange(), editing(), diagrams.asRewrites())
         val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, withoutSlots(drawn, slots())) }
         // Only the glyph itself drags; a press within the reach beside it is a tap, as it always was.
         val press = awaitGlyphPress(down, drag, draggable = glyph != null) { at ->

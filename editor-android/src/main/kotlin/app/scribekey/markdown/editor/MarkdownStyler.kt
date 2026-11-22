@@ -1,5 +1,16 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.Emphasis
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.InlineSpan
+import app.scribekey.markdown.MarkdownDocument
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.MarkerRewrite
+import app.scribekey.markdown.UNCHECKED_GLYPH
+import app.scribekey.markdown.CHECKED_GLYPH
+import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.MarkerOffsets
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.material3.MaterialTheme
@@ -128,7 +139,7 @@ internal class MarkdownOutputTransformation(
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
         val drawnDiagrams = diagrams(source)
-        val rewrites = markerRewrites(source, selection, editing, drawnDiagrams)
+        val rewrites = markerRewrites(source, selection.toSourceRange(), editing, drawnDiagrams.asRewrites())
         val offsets = MarkerOffsets(rewrites)
         val placed = moments(source)
         // Card slots, placed in drawn coordinates. Each is an insertion, so a style starting at its

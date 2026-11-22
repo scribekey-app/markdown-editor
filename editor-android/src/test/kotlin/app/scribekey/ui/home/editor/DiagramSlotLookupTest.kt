@@ -1,6 +1,9 @@
 package app.scribekey.ui.home.editor
 
-import androidx.compose.ui.text.TextRange
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.UNCHECKED_GLYPH
+import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.ui.unit.TextUnit
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -13,11 +16,17 @@ class DiagramSlotLookupTest {
         val fenceEnd = source.indexOf("- [ ]")
         val diagrams = listOf(DiagramSlot(0, fenceEnd, TextUnit.Unspecified))
         var drawn = source
-        markerRewrites(source, TextRange.Zero, editing = false, diagrams = diagrams).asReversed()
+        markerRewrites(source, SourceRange(0), editing = false, diagrams = diagrams.asRewrites()).asReversed()
             .forEach { drawn = drawn.replaceRange(it.start, it.end, it.replacement) }
         val box = drawn.indexOf(UNCHECKED_GLYPH.first())
 
-        val edit = taskToggleAtDrawnOffset(source, TextRange.Zero, box, editing = false, diagrams = diagrams)
+        val edit = taskToggleAtDrawnOffset(
+            source,
+            SourceRange(0),
+            box,
+            editing = false,
+            diagrams = diagrams.asRewrites(),
+        )
         assertEquals("```mermaid\ngraph TD\nA-->B\n```\n- [x] a", edit?.applyTo(source))
         assertEquals(fenceEnd, listGlyphLineAt(source, box, editing = false, diagrams = diagrams)?.start)
     }

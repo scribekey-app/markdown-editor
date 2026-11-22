@@ -3,6 +3,10 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.Emphasis
+import app.scribekey.markdown.parseMarkdown
+
 /**
  * One `#tag` written in the text.
  *

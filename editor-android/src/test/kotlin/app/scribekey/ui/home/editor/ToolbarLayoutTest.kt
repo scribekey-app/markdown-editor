@@ -1,5 +1,7 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.Emphasis
+import app.scribekey.markdown.ActiveFormats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

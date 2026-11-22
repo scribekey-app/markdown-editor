@@ -32,7 +32,7 @@ class ListContinuationTest {
     @Test
     fun `the cursor lands after the marker it just wrote`() {
         val edit = listContinuation("- alpha", 7)
-        assertEquals(TextRange(10), edit?.selection)
+        assertEquals(TextRange(10), edit?.selection?.toTextRange())
     }
 
     @Test
@@ -44,7 +44,7 @@ class ListContinuationTest {
     @Test
     fun `the cursor lands on the emptied line, not the line above it`() {
         val edit = listContinuation("- alpha\n- ", 10)
-        assertEquals(TextRange(8), edit?.selection)
+        assertEquals(TextRange(8), edit?.selection?.toTextRange())
     }
 
     @Test
@@ -93,7 +93,7 @@ class ListContinuationTest {
     @Test
     fun `backspace on a marker keeps the indentation and leaves the cursor at the text`() {
         assertEquals("  todo", typeBackspace("  - [x] todo", 8))
-        assertEquals(TextRange(2), listMarkerBackspace("  - [x] todo", TextRange(7, 8))?.selection)
+        assertEquals(TextRange(2), listMarkerBackspace("  - [x] todo", TextRange(7, 8))?.selection?.toTextRange())
     }
 
     @Test

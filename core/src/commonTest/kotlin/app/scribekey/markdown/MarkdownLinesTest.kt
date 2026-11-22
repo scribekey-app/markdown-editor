@@ -1,9 +1,8 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import androidx.compose.ui.text.TextRange
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /**
  * The toolbar parses only the cursor's lines on each keystroke. These hold that shortcut to the
@@ -31,14 +30,14 @@ class MarkdownLinesTest {
             val whole = parseMarkdown(source)
             val local = parseMarkdownLines(source, selection.min, selection.max)
             assertEquals(
-                "lines of '$source' at $selection",
                 whole.linesIn(selection.min, selection.max),
                 local.linesIn(selection.min, selection.max),
+                "lines of '$source' at $selection",
             )
             val wholeRuns = whole.inline.filter { run ->
                 local.lines.any { run.start >= it.start && run.end <= it.end }
             }
-            assertEquals("runs of '$source' at $selection", wholeRuns, local.inline)
+            assertEquals(wholeRuns, local.inline, "runs of '$source' at $selection")
         }
     }
 
@@ -46,9 +45,9 @@ class MarkdownLinesTest {
     fun `active formats match a whole-document parse at every selection`() {
         forEverySelection { source, selection ->
             assertEquals(
-                "'$source' at $selection",
                 wholeDocumentActiveFormats(source, selection),
                 activeFormats(source, selection),
+                "'$source' at $selection",
             )
         }
     }
@@ -56,30 +55,30 @@ class MarkdownLinesTest {
     @Test
     fun `active formats read a CharSequence in place`() {
         val source = StringBuilder("intro\n```\n**code**\n```\n## Heading **bold**")
-        val formats = activeFormats(source, TextRange(source.length - 3))
+        val formats = activeFormats(source, SourceRange(source.length - 3))
         assertEquals(2, formats.headingLevel)
         assertTrue(Emphasis.Bold in formats.emphasis)
-        assertTrue(activeFormats(source, TextRange(12)).codeBlock)
+        assertTrue(activeFormats(source, SourceRange(12)).codeBlock)
     }
 
     @Test
     fun `the task toggle under the caret matches a whole-document parse`() {
         val source = "```\n- [ ] not a task\n```\n- [ ] a task\n- [x] done"
-        assertEquals(null, taskToggleAtSourceOffset(source, 8, TextRange(8)))
-        assertEquals(TextEdit(28, 29, "x", TextRange(30)), taskToggleAtSourceOffset(source, 30, TextRange(30)))
-        assertEquals(" ", taskToggleAtSourceOffset(source, source.length, TextRange(source.length))?.replacement)
+        assertEquals(null, taskToggleAtSourceOffset(source, 8, SourceRange(8)))
+        assertEquals(TextEdit(28, 29, "x", SourceRange(30)), taskToggleAtSourceOffset(source, 30, SourceRange(30)))
+        assertEquals(" ", taskToggleAtSourceOffset(source, source.length, SourceRange(source.length))?.replacement)
     }
 
-    private fun forEverySelection(check: (String, TextRange) -> Unit) {
+    private fun forEverySelection(check: (String, SourceRange) -> Unit) {
         documents.forEach { source ->
             for (start in 0..source.length) {
-                for (end in start..source.length) check(source, TextRange(start, end))
+                for (end in start..source.length) check(source, SourceRange(start, end))
             }
         }
     }
 
     /** What [activeFormats] computed before it parsed only the selection's lines. */
-    private fun wholeDocumentActiveFormats(source: String, selection: TextRange): ActiveFormats {
+    private fun wholeDocumentActiveFormats(source: String, selection: SourceRange): ActiveFormats {
         val document = parseMarkdown(source)
         val lines = document.linesIn(selection.min, selection.max)
         val inside = document.inline.filter { selection.min >= it.start && selection.max <= it.end }

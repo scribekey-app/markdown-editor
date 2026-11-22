@@ -4,6 +4,13 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.parseMarkdownLines
+import app.scribekey.markdown.blockMarker
+import app.scribekey.markdown.TextEdit
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.ui.text.TextRange
@@ -39,14 +46,14 @@ internal fun listContinuation(before: CharSequence, caret: Int): TextEdit? {
     return if (line.markerEnd == line.end) {
         // The empty item, marker and all, plus the newline that would have started another one. The
         // cursor lands where the marker was, on a body line, with the list closed above it.
-        TextEdit(start = line.start, end = newLineStart, replacement = "", selection = TextRange(line.start))
+        TextEdit(start = line.start, end = newLineStart, replacement = "", selection = SourceRange(line.start))
     } else {
         val marker = continuationMarker(line, prefix)
         TextEdit(
             start = newLineStart,
             end = newLineStart,
             replacement = marker,
-            selection = TextRange(newLineStart + marker.length),
+            selection = SourceRange(newLineStart + marker.length),
         )
     }
 }
@@ -81,7 +88,7 @@ internal fun listMarkerBackspace(before: CharSequence, deleted: TextRange): Text
         line.kind == BlockKind.Task
     if (!inList || deleted.length != 1 || deleted.max != line.markerEnd) return null
     val start = line.start + line.indent
-    return TextEdit(start = start, end = deleted.min, replacement = "", selection = TextRange(start))
+    return TextEdit(start = start, end = deleted.min, replacement = "", selection = SourceRange(start))
 }
 
 /**
@@ -103,7 +110,7 @@ internal object ListContinuationTransformation : InputTransformation {
             ?: deletedCharacter()?.let { listMarkerBackspace(originalText, it) }
             ?: return
         replace(edit.start, edit.end, edit.replacement)
-        selection = edit.selection
+        selection = edit.selection.toTextRange()
     }
 }
 

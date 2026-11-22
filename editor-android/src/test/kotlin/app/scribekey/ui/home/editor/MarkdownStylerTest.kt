@@ -1,5 +1,8 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.HEADING_LEVELS
+import app.scribekey.markdown.markerRewrites
 import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -218,7 +221,7 @@ class MarkdownStylerTest {
     fun `only a drawn box is enlarged, and a ticked one takes the heading colour`() {
         val source = "  - [x] done\n- [ ] todo"
         // The cursor is inside the second marker, so that one is spelled out and stays body size.
-        val rewrites = markerRewrites(source, androidx.compose.ui.text.TextRange(15))
+        val rewrites = markerRewrites(source, SourceRange(15))
         val boxes = drawnStyles(source, rewrites, colors).filterIsInstance<MarkdownStyle.Span>()
             .filter { it.style.fontSize.isEm }
         assertEquals(listOf(2 to 3), boxes.map { it.start to it.end })

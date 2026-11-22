@@ -2,6 +2,14 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.MarkerRewrite
+import app.scribekey.markdown.BULLET_GLYPH
+import app.scribekey.markdown.UNCHECKED_GLYPH
+import app.scribekey.markdown.CHECKED_GLYPH
+import app.scribekey.markdown.markerRewrites
 import androidx.compose.ui.text.TextRange
 
 /**
@@ -15,7 +23,7 @@ internal fun listGlyphLineAt(
     selection: TextRange = TextRange.Zero,
     diagrams: List<DiagramSlot> = emptyList(),
 ): MarkdownLine? {
-    val rewrites = markerRewrites(source, selection, editing, diagrams)
+    val rewrites = markerRewrites(source, selection.toSourceRange(), editing, diagrams.asRewrites())
     var shift = 0
     val hit = rewrites.firstOrNull { rewrite ->
         val drawnEnd = rewrite.start + shift + rewrite.replacement.length
