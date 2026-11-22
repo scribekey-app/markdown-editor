@@ -152,7 +152,7 @@ private fun fenceRun(lines: List<MarkdownLine>, line: MarkdownLine): List<Markdo
     val selected = lines.indexOf(line)
     val pair = if (line.kind == BlockKind.Code) {
         lines.indices
-            .filter { index -> lines[index].level >= CODE_FENCE.length }
+            .filter { index -> lines[index].kind == BlockKind.Code && lines[index].level >= CODE_FENCE.length }
             .chunked(2)
             .firstOrNull { bounds ->
                 bounds.size == 2 &&
