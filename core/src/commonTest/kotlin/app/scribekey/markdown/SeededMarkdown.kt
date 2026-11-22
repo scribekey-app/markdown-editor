@@ -1,0 +1,103 @@
+package app.scribekey.markdown
+
+/**
+ * A seed to one Markdown case: the same text, selection and window on every platform.
+ *
+ * Not `kotlin.random`: Kotlin promises one sequence per seed only within one runtime version, so
+ * the JVM, Kotlin/Native and a later Kotlin could disagree. This is a 64-bit linear congruential
+ * generator on `Long` arithmetic, which wraps the same everywhere, so a seed printed by a failure on
+ * Linux reproduces on the Mac, the simulator and the JVM (#2088).
+ */
+internal class SeededRandom(seed: Long) {
+    private var state = seed * MULTIPLIER + INCREMENT
+
+    /** A number in `0 until bound`, from the high bits (the low bits of an LCG cycle quickly). */
+    fun next(bound: Int): Int {
+        state = state * MULTIPLIER + INCREMENT
+        return ((state ushr HIGH_BITS_SHIFT) % bound).toInt()
+    }
+
+    fun <T> pick(items: List<T>): T = items[next(items.size)]
+
+    private companion object {
+        const val MULTIPLIER = 6364136223846793005L
+        const val INCREMENT = 1442695040888963407L
+        const val HIGH_BITS_SHIFT = 33
+    }
+}
+
+/** What the editor sees: the source, where the selection sits and the window the cursor reads. */
+internal class MarkdownCase(val seed: Long) {
+    private val random = SeededRandom(seed)
+
+    val text: String = buildText()
+    val selection: SourceRange = randomSelection()
+    val window: SourceRange = randomSelection()
+
+    /** Whether the field is being edited, which decides which markers stay raw. */
+    val editing: Boolean = random.next(EDITING_ONE_IN) != 0
+
+    /** Every part of a failure a person needs to reproduce it. */
+    fun describe(extra: String = ""): String =
+        "seed=$seed text=${show(text)} selection=$selection window=$window editing=$editing" +
+            if (extra.isEmpty()) "" else " $extra"
+
+    private fun buildText(): String {
+        val pieces = 1 + random.next(MAX_PIECES)
+        return buildString { repeat(pieces) { append(random.pick(FRAGMENTS)) } }
+    }
+
+    private fun randomSelection(): SourceRange {
+        val first = random.next(text.length + 1)
+        val second = random.next(text.length + 1)
+        return if (random.next(COLLAPSED_ONE_IN) == 0) SourceRange(first) else SourceRange(first, second)
+    }
+
+    companion object {
+        private const val MAX_PIECES = 24
+        private const val COLLAPSED_ONE_IN = 3
+        private const val EDITING_ONE_IN = 8
+
+        // Ordinary words, line breaks, every marker the parser knows, half-typed markers, tabs,
+        // characters above U+FFFF (written as surrogate pairs) and right-to-left text.
+        private val FRAGMENTS = listOf(
+            "hello", "world", "snake_case", "na\u00EFve", "caf\u00E9", "a", "x", " ", "  ", "\t", "    ",
+            "\n", "\n", "\n", "\n\n", " \n", "\t\n",
+            "# ", "## ", "###### ", "####### ", "#", "#tag",
+            "- ", "* ", "+ ", "-", "*", "+",
+            "- [ ] ", "- [x] ", "- [X] ", "- [", "- [ ]", "- [ ", "[ ] ", "[x]",
+            "1. ", "12. ", "007. ", "1.", "1.5", "\u0663. ", "\uD835\uDFD9. ", "9999999999. ",
+            "```", "```kotlin\n", "````", "``` \n", "``", "`", "`code`",
+            "**", "**bold**", "**half", "*", "_", "_it_", "_half", "==", "==mark==", "~~", "~~gone~~", "~", "=",
+            "\uD83D\uDE00", "\uD835\uDCB3", "\uD800\uDF48", "e\u0301",
+            "\u05E9\u05DC\u05D5\u05DD", "\u0645\u0631\u062D\u0628\u0627", "\u202E", "\u200F",
+        )
+
+        /** An edit with its replacement escaped, so a bidi override in it cannot reorder a log line. */
+        fun show(edit: TextEdit): String =
+            "TextEdit(${edit.start}..${edit.end}, ${show(edit.replacement)}, selection=${edit.selection})"
+
+        fun show(rewrites: List<MarkerRewrite>): String =
+            rewrites.joinToString(prefix = "[", postfix = "]") { "(${it.start}..${it.end} -> ${show(it.replacement)})" }
+
+        /** [text] on one line with every character a person could not read as itself written as `\uXXXX`. */
+        fun show(text: String): String = buildString {
+            append('"')
+            for (char in text) {
+                when {
+                    char == '\n' -> append("\\n")
+                    char == '\t' -> append("\\t")
+                    char == '"' -> append("\\\"")
+                    char == '\\' -> append("\\\\")
+                    char.code in PRINTABLE_ASCII -> append(char)
+                    else -> append("\\u").append(char.code.toString(HEX).padStart(HEX_DIGITS, '0').uppercase())
+                }
+            }
+            append('"')
+        }
+
+        private val PRINTABLE_ASCII = 0x20..0x7E
+        private const val HEX = 16
+        private const val HEX_DIGITS = 4
+    }
+}
