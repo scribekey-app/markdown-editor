@@ -135,7 +135,7 @@ class ListItemMoveTest {
     fun `a selection outside the span stays put`() {
         val source = "Notes\n- a\n- b"
         val edit = moveListItem(source, TextRange(2), source.indexOf("- b"), -1)!!
-        assertEquals(TextRange(2), edit.selection)
+        assertEquals(TextRange(2), edit.selection.toTextRange())
     }
 
     @Test
@@ -150,6 +150,6 @@ class ListItemMoveTest {
         val edit = moveListItem(source, TextRange(2, 6), at = 0, by = 1)!!
 
         assertEquals("- b\n- a", edit.applyTo(source))
-        assertEquals(TextRange(4), edit.selection)
+        assertEquals(TextRange(4), edit.selection.toTextRange())
     }
 }

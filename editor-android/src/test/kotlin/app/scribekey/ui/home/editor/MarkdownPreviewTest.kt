@@ -1,5 +1,7 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.markerRewrites
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
@@ -15,7 +17,6 @@ import org.junit.Test
  * `transformOutput` does it — last first, so each replacement's indices are still the source's.
  */
 class MarkdownPreviewTest {
-
     @Test
     fun `read only previews hide fences and preserve literal code content`() {
         val source = "Before\n```text\n**literal** * _name_\n```\nAfter"
@@ -32,7 +33,7 @@ class MarkdownPreviewTest {
             "Trent: Hello.\n\nSpeaker 2: Use * literally and snake_case.",
             markdownPresentation(androidx.compose.ui.text.AnnotatedString(source)).text,
         )
-        assertTrue(markerRewrites(source, TextRange(0), editing = false).isNotEmpty())
+        assertTrue(markerRewrites(source, SourceRange(0), editing = false).isNotEmpty())
         assertEquals("**Trent:** Hello.", source.substringBefore('\n'))
     }
 
@@ -92,7 +93,7 @@ class MarkdownPreviewTest {
 
     private fun drawn(source: String, selection: TextRange): String {
         var text = source
-        markerRewrites(source, selection).asReversed().forEach {
+        markerRewrites(source, selection.toSourceRange()).asReversed().forEach {
             text = text.replaceRange(it.start, it.end, it.replacement)
         }
         return text
@@ -106,109 +107,7 @@ class MarkdownPreviewTest {
         drawn("$source\nx", TextRange(source.length + 1)).removeSuffix("\nx")
 
     private fun rewritesAway(source: String) =
-        markerRewrites("$source\nx", TextRange(source.length + 1))
-
-    @Test
-    fun `a bullet is drawn as a dot`() {
-        assertEquals("• alpha\n• beta", away("- alpha\n* beta"))
-    }
-
-    @Test
-    fun `a checklist is drawn as a box, ticked or empty`() {
-        assertEquals("☐ todo\n☑ done", away("- [ ] todo\n- [x] done"))
-    }
-
-    @Test
-    fun `only the rendered checkbox resolves to a task toggle`() {
-        val source = "- [ ] todo\nplain"
-        val selection = TextRange(source.length)
-
-        assertEquals("- [x] todo\nplain", taskToggleAtDrawnOffset(source, selection, 0)?.applyTo(source))
-        assertEquals("- [x] todo\nplain", taskToggleAtDrawnOffset(source, selection, 1)?.applyTo(source))
-        assertEquals(null, taskToggleAtDrawnOffset(source, selection, 2))
-        assertEquals(null, taskToggleAtDrawnOffset(source, selection, 5))
-    }
-
-    @Test
-    fun `the cursor's own line keeps its checkbox hit target until the cursor is in the marker`() {
-        val source = "- [ ] todo"
-
-        assertEquals("- [x] todo", taskToggleAtDrawnOffset(source, TextRange(8), 0)?.applyTo(source))
-        assertEquals(null, taskToggleAtDrawnOffset(source, TextRange(3), 0))
-    }
-
-    @Test
-    fun `indentation is not part of a rendered checkbox hit target`() {
-        val source = "  * [ ] todo\nplain"
-        val selection = TextRange(source.length)
-
-        assertEquals(null, taskToggleAtDrawnOffset(source, selection, 1))
-        assertEquals("  * [x] todo\nplain", taskToggleAtDrawnOffset(source, selection, 2)?.applyTo(source))
-    }
-
-    @Test
-    fun `a heading loses its hashes and keeps its words`() {
-        assertEquals("Standup", away("## Standup"))
-    }
-
-    @Test
-    fun `emphasis delimiters are not drawn`() {
-        assertEquals("run Kubernetes now", away("run **Kubernetes** now"))
-        assertEquals("run Kubernetes now", away("run ==Kubernetes== now"))
-    }
-
-    @Test
-    fun `indentation survives the symbol`() {
-        assertEquals("    • alpha", away("    - alpha"))
-    }
-
-    @Test
-    fun `numbers are left as they are, because the number is the symbol`() {
-        assertEquals("1. alpha", away("1. alpha"))
-    }
-
-    @Test
-    fun `a cursor inside a list marker spells that marker out`() {
-        val source = "- [ ] todo\n- [x] done"
-        assertEquals("- [ ] todo\n☑ done", drawn(source, TextRange(3)))
-        assertEquals("☐ todo\n- [x] done", drawn(source, TextRange(15)))
-    }
-
-    @Test
-    fun `a list marker stays a symbol while its own text is edited`() {
-        val source = "- [ ] todo\n- one"
-        // At the start of the item's text, in it, and on a new item with nothing typed yet.
-        assertEquals("☐ todo\n• one", drawn(source, TextRange(6)))
-        assertEquals("☐ todo\n• one", drawn(source, TextRange(14)))
-        assertEquals("☐ ", drawn("- [ ] ", TextRange(6)))
-    }
-
-    @Test
-    fun `a heading under the cursor still shows its hashes`() {
-        assertEquals("## Standup", drawn("## Standup", TextRange(5)))
-    }
-
-    @Test
-    fun `a selection keeps a marker drawn unless one of its ends is inside it`() {
-        val source = "- one\n- two\n- three"
-        assertEquals("• one\n• two\n• three", drawn(source, TextRange(2, 9)))
-        assertEquals("• one\n- two\n• three", drawn(source, TextRange(2, 7)))
-    }
-
-    @Test
-    fun `an inline run on the cursor's line keeps its delimiters`() {
-        val source = "a **bold** b\nc **bold** d"
-        assertEquals("a **bold** b\nc bold d", drawn(source, TextRange(4)))
-    }
-
-    @Test
-    fun `the drawn length matches what the mapping predicts`() {
-        val source = "## Standup\n- [ ] todo\n- alpha\nrun **fast** now\n1. last"
-        listOf(TextRange(0), TextRange(15), TextRange(40), TextRange(2, 30)).forEach { selection ->
-            val rewrites = markerRewrites(source, selection)
-            assertEquals(drawn(source, selection).length, source.length + MarkerOffsets(rewrites).delta)
-        }
-    }
+        markerRewrites("$source\nx", SourceRange(source.length + 1))
 
     @Test
     fun `every mapped style range is valid against the drawn text`() {
@@ -218,7 +117,7 @@ class MarkdownPreviewTest {
         val colors = previewColors()
         listOf(TextRange(0), TextRange(5), TextRange(25), TextRange(60), TextRange(0, source.length))
             .forEach { selection ->
-                val rewrites = markerRewrites(source, selection)
+                val rewrites = markerRewrites(source, selection.toSourceRange())
                 val length = drawn(source, selection).length
                 drawnStyles(source, rewrites, colors).forEach {
                     assertTrue("start ${it.start} < 0", it.start >= 0)

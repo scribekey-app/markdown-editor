@@ -4,6 +4,10 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.Text
@@ -33,7 +37,7 @@ internal fun taskBoxReach(editing: Boolean): Dp = if (editing) Dp.Hairline else 
  * coordinates. Read-only presentation, so markers are drawn on every line.
  */
 internal fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int): TextEdit? =
-    taskToggleAtDrawnOffset(partText, TextRange.Zero, drawnOffset, editing = false)
+    taskToggleAtDrawnOffset(partText, SourceRange(0), drawnOffset, editing = false)
         ?.let { it.copy(start = it.start + partStart, end = it.end + partStart) }
 
 /**
@@ -50,7 +54,7 @@ internal fun Modifier.readerTaskGestures(
     drag: ListItemDrag,
 ): Modifier = pointerInput(partText, partStart, onEdit) {
     val reach = taskBoxReach(editing = false).toPx()
-    val rewrites = markerRewrites(partText, TextRange.Zero, editing = false)
+    val rewrites = markerRewrites(partText, SourceRange(0), editing = false)
     val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, drawn) }
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)

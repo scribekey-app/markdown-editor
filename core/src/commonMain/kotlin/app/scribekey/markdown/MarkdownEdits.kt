@@ -1,6 +1,4 @@
-package app.scribekey.ui.home.editor
-
-import androidx.compose.ui.text.TextRange
+package app.scribekey.markdown
 
 /**
  * One splice, described in source coordinates.
@@ -9,11 +7,11 @@ import androidx.compose.ui.text.TextRange
  * `TextFieldState.edit {}`. That is what keeps a wrap to a single undo entry, and it is why
  * autosave can never see a half-written `**Kubernetes` — there is no intermediate state to see.
  */
-internal data class TextEdit(
+data class TextEdit(
     val start: Int,
     val end: Int,
     val replacement: String,
-    val selection: TextRange,
+    val selection: SourceRange,
 ) {
     /** The whole source as it will read once this is applied. */
     fun applyTo(source: String): String = source.replaceRange(start, end, replacement)
@@ -27,11 +25,11 @@ internal data class TextEdit(
  * menu says which level is set, so pressing that row again meaning "remove it" would contradict the
  * tick beside it. *No heading* is the row for that.
  */
-internal fun setHeading(source: String, selection: TextRange, level: Int): TextEdit =
+fun setHeading(source: String, selection: SourceRange, level: Int): TextEdit =
     headingEdit(source, selection, level)
 
 /** The paragraph holding the cursor as body text, whatever marker it carries now. */
-internal fun clearBlock(source: String, selection: TextRange): TextEdit =
+fun clearBlock(source: String, selection: SourceRange): TextEdit =
     headingEdit(source, selection, level = null)
 
 /**
@@ -41,7 +39,7 @@ internal fun clearBlock(source: String, selection: TextRange): TextEdit =
  *
  * @param level the heading level to write, or null for body text.
  */
-private fun headingEdit(source: String, selection: TextRange, level: Int?): TextEdit {
+private fun headingEdit(source: String, selection: SourceRange, level: Int?): TextEdit {
     val line = parseMarkdown(source).lineAt(selection.min)
     val indent = source.substring(line.start, line.start + line.indent)
     val marker = indent + level?.let { blockMarker(BlockKind.Heading, it) }.orEmpty()
@@ -57,7 +55,7 @@ private fun headingEdit(source: String, selection: TextRange, level: Int?): Text
  * Bullets, numbers or checkboxes over every line the selection touches, or the one line under a
  * collapsed cursor. Applying the kind a block already has removes it.
  */
-internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind): TextEdit {
+fun toggleBlock(source: String, selection: SourceRange, kind: BlockKind): TextEdit {
     val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
     val removing = lines.all { it.kind == kind }
     var ordinal = 1
@@ -82,7 +80,7 @@ internal fun toggleBlock(source: String, selection: TextRange, kind: BlockKind):
  * as well as for a nested list. Outdenting a line with nothing to remove leaves it alone rather
  * than eating the first characters of its text.
  */
-internal fun indentLines(source: String, selection: TextRange, increase: Boolean): TextEdit {
+fun indentLines(source: String, selection: SourceRange, increase: Boolean): TextEdit {
     val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
     val deltas = lines.map { line ->
         if (increase) INDENT.length else -minOf(line.indent, INDENT.length)
@@ -95,7 +93,7 @@ internal fun indentLines(source: String, selection: TextRange, increase: Boolean
         start = lines.first().start,
         end = lines.last().end,
         replacement = replacement.joinToString("\n"),
-        selection = TextRange(
+        selection = SourceRange(
             shifted(selection.min, lines, deltas),
             shifted(selection.max, lines, deltas),
         ),
@@ -110,7 +108,7 @@ internal fun indentLines(source: String, selection: TextRange, increase: Boolean
  * marker-swap machinery above: it adds and removes whole lines. Unwrapping uses the parser's paired
  * fence boundaries, so adjacent blocks and shorter literal backtick runs stay independent.
  */
-internal fun toggleCodeBlock(source: String, selection: TextRange): TextEdit {
+fun toggleCodeBlock(source: String, selection: SourceRange): TextEdit {
     val document = parseMarkdown(source)
     val lines = document.linesIn(selection.min, selection.max)
     val fenced = fenceRun(document.lines, lines.first())
@@ -120,7 +118,7 @@ internal fun toggleCodeBlock(source: String, selection: TextRange): TextEdit {
             start = fenced.first().start,
             end = fenced.last().end,
             replacement = inner,
-            selection = TextRange(fenced.first().start, fenced.first().start + inner.length),
+            selection = SourceRange(fenced.first().start, fenced.first().start + inner.length),
         )
     }
     return if (lines.first().kind == BlockKind.Code) {
@@ -140,7 +138,7 @@ internal fun toggleCodeBlock(source: String, selection: TextRange): TextEdit {
             replacement = wrapped,
             // Inside the fence, where the next keystroke belongs — the fences themselves are not text
             // anybody wants the cursor parked in.
-            selection = TextRange(lines.first().start + fence.length + 1),
+            selection = SourceRange(lines.first().start + fence.length + 1),
         )
     }
 }
@@ -168,11 +166,7 @@ private fun fenceRun(lines: List<MarkdownLine>, line: MarkdownLine): List<Markdo
 }
 
 private fun codeFenceFor(body: String): String {
-    val longest = Regex("(?m)^[ \\t]*(`{3,})")
-        .findAll(body)
-        .maxOfOrNull { it.groupValues[1].length }
-        ?: 0
-    return "`".repeat(maxOf(CODE_FENCE.length, longest + 1))
+    return "`".repeat(maxOf(CODE_FENCE.length, longestFenceRun(body) + 1))
 }
 
 /** An opening fence, a closing fence, and at least one line between them. */
@@ -185,7 +179,7 @@ private const val MINIMUM_FENCED_LINES = 3
  *   picker marks it, so the control can show which size is set rather than only that one is.
  * @param emphasis every inline format the cursor is inside.
  */
-internal data class ActiveFormats(
+data class ActiveFormats(
     val headingLevel: Int? = null,
     val emphasis: Set<Emphasis> = emptySet(),
     val bullet: Boolean = false,
@@ -204,7 +198,7 @@ internal data class ActiveFormats(
  * The toolbar reads this on every keystroke and caret move, so only the lines the selection touches
  * are parsed ([parseMarkdownLines]), and [source] is read in place rather than copied.
  */
-internal fun activeFormats(source: CharSequence, selection: TextRange): ActiveFormats {
+fun activeFormats(source: CharSequence, selection: SourceRange): ActiveFormats {
     val document = parseMarkdownLines(source, selection.min, selection.max)
     val lines = document.linesIn(selection.min, selection.max)
     val inside = document.inline.filter { selection.min >= it.start && selection.max <= it.end }
@@ -233,7 +227,7 @@ private data class MarkerSwap(val line: MarkdownLine, val markerLength: Int, val
  * An offset inside a marker that is being removed has nowhere of its own to go, so it lands at the
  * start of the line's text — the alternative is a cursor that jumps backwards past the line break.
  */
-private fun remapped(selection: TextRange, swaps: List<MarkerSwap>): TextRange {
+private fun remapped(selection: SourceRange, swaps: List<MarkerSwap>): SourceRange {
     fun map(offset: Int): Int {
         var shift = 0
         for (swap in swaps) {
@@ -245,7 +239,7 @@ private fun remapped(selection: TextRange, swaps: List<MarkerSwap>): TextRange {
         }
         return offset + shift
     }
-    return TextRange(map(selection.min), map(selection.max))
+    return SourceRange(map(selection.min), map(selection.max))
 }
 
 /**

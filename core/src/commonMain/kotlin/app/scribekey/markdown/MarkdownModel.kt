@@ -1,4 +1,6 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
+
+import kotlin.concurrent.Volatile
 
 /**
  * Markdown source, described as offsets into the string it came from.
@@ -13,7 +15,7 @@ package app.scribekey.ui.home.editor
  * asterisk — parses as [BlockKind.Body] and renders as the literal characters it already renders as
  * today, so unfamiliar input degrades instead of breaking.
  */
-internal enum class BlockKind {
+enum class BlockKind {
     Body,
     Heading,
     Bullet,
@@ -32,7 +34,7 @@ internal enum class BlockKind {
  * The marker lives on the value rather than in a `when` at each call site, so adding a sixth is a
  * line here plus a regex rather than a branch in the toolbar, the toggler and the renderer.
  */
-internal enum class Emphasis(val marker: String) {
+enum class Emphasis(val marker: String) {
     Bold("**"),
     Italic("_"),
     Highlight("=="),
@@ -54,7 +56,7 @@ internal enum class Emphasis(val marker: String) {
  *   them, so indent and marker are independent: outdenting a bullet keeps it a bullet.
  * @param checked whether a [BlockKind.Task] box is ticked.
  */
-internal data class MarkdownLine(
+data class MarkdownLine(
     val start: Int,
     val end: Int,
     val kind: BlockKind,
@@ -70,14 +72,14 @@ internal data class MarkdownLine(
  * @param start index of the opening delimiter's first character.
  * @param end index past the closing delimiter's last character.
  */
-internal data class InlineSpan(
+data class InlineSpan(
     val start: Int,
     val end: Int,
     val markerLength: Int,
     val emphasis: Emphasis,
 )
 
-internal data class MarkdownDocument(
+data class MarkdownDocument(
     val lines: List<MarkdownLine>,
     val inline: List<InlineSpan>,
 ) {
@@ -94,56 +96,53 @@ internal data class MarkdownDocument(
 /**
  * Every block construct is a line prefix, so one regex matched at the line start classifies a line
  * without substringing it. The task alternative is ahead of the bullet one because `- [ ] x` also
- * matches a plain bullet, and the first alternative to match is the one that wins.
+ * matches a plain bullet, and the first alternative to match is the one that wins. A number is
+ * read in code ([numberedMarkerEnd]): the phone's `\d` is any decimal digit, the JDK's and
+ * Kotlin/Native's only ASCII (#2082).
  */
 private val BLOCK = Regex(
-    """[ \t]*(?:(?<hashes>#{1,6})[ \t]+|[-*+][ \t]+\[(?<box>[ xX])][ \t]+|""" +
-        """(?<bullet>[-*+])[ \t]+|(?<number>\d{1,9})\.[ \t]+)""",
+    """[ \t]*(?:(?<hashes>#{1,6})[ \t]+|[-*+][ \t]+\[(?<box>[ xX])][ \t]+|(?<bullet>[-*+])[ \t]+)""",
 )
 
 /** Backtick fences may carry an info string when opening, but only whitespace when closing. */
 private val OPENING_FENCE = Regex("""[ \t]*(?<ticks>`{3,})[^`]*""")
 private val CLOSING_FENCE = Regex("""[ \t]*(?<ticks>`{3,})[ \t]*""")
 
-/**
- * Italic is `_`, not `*`.
- *
- * `*` shares its character with `**`, so unwrapping italic inside a bold run can strip one asterisk
- * per side and silently demote bold to italic. The lookarounds are load-bearing for a different
- * reason: without them `snake_case` and `file_name_here` — both ordinary dictated content — render
- * as italic.
- */
-private val ITALIC = Regex("""(?<![\w_])_([^_\n]+)_(?![\w_])""")
+private val CODE_SPAN = Regex("""`([^`\n]+)`""")
+private val BOLD = Regex("""\*\*([^*\n]+)\*\*""")
+private val HIGHLIGHT = Regex("""==([^=\n]+)==""")
+private val STRIKETHROUGH = Regex("""~~([^~\n]+)~~""")
 
 /**
  * Every inline pattern, in the order a conflict is settled.
  *
  * Code leads: everything inside a code span is literal, so a `**` in there is two asterisks and not
- * a bold run. Bold precedes italic for the reason on [ITALIC], and italic trails the lot because it
+ * a bold run. Bold precedes italic for the reason on [findItalic], and italic trails the lot because it
  * is the one delimiter that appears inside ordinary words.
  */
-private val INLINE_PATTERNS: List<Pair<Emphasis, Regex>> = listOf(
-    Emphasis.Code to Regex("""`([^`\n]+)`"""),
-    Emphasis.Bold to Regex("""\*\*([^*\n]+)\*\*"""),
-    Emphasis.Highlight to Regex("""==([^=\n]+)=="""),
-    Emphasis.Strikethrough to Regex("""~~([^~\n]+)~~"""),
-    Emphasis.Italic to ITALIC,
+private val INLINE_PATTERNS: List<Pair<Emphasis, (CharSequence) -> List<IntRange>>> = listOf(
+    Emphasis.Code to { source -> CODE_SPAN.findAll(source).map { it.range }.toList() },
+    Emphasis.Bold to { source -> BOLD.findAll(source).map { it.range }.toList() },
+    Emphasis.Highlight to { source -> HIGHLIGHT.findAll(source).map { it.range }.toList() },
+    Emphasis.Strikethrough to { source -> STRIKETHROUGH.findAll(source).map { it.range }.toList() },
+    Emphasis.Italic to ::findItalic,
 )
 
+
 /** The heading the toolbar writes when nothing more specific is asked for. */
-internal const val DEFAULT_HEADING_LEVEL = 2
+const val DEFAULT_HEADING_LEVEL = 2
 
 /** Every level the picker offers, largest first. */
-internal val HEADING_LEVELS = (1..MAX_HEADING_LEVEL).toList()
+val HEADING_LEVELS = (1..MAX_HEADING_LEVEL).toList()
 
-internal const val MAX_HEADING_LEVEL = 6
+const val MAX_HEADING_LEVEL = 6
 
 /** One step of indentation. Two spaces, which is what a nested markdown list is written with. */
-internal const val INDENT = "  "
+const val INDENT = "  "
 
-internal const val CODE_FENCE = "```"
+const val CODE_FENCE = "```"
 
-internal fun parseMarkdown(source: CharSequence): MarkdownDocument {
+fun parseMarkdown(source: CharSequence): MarkdownDocument {
     val last = lastParse
     if (source is String && last != null && last.first == source) return last.second
     val lines = parseLines(source)
@@ -168,7 +167,7 @@ private var lastParse: Pair<String, MarkdownDocument>? = null
  * so a line's runs depend on that line alone. Fences are the exception, so the lines above are
  * scanned for fence markers only, which is a character search rather than a parse.
  */
-internal fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): MarkdownDocument {
+fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): MarkdownDocument {
     val windowStart = source.lastIndexOf('\n', startOffset.coerceIn(0, source.length) - 1) + 1
     val newline = source.indexOf('\n', endOffset.coerceIn(windowStart, source.length))
     val windowEnd = if (newline == -1) source.length else newline
@@ -268,21 +267,16 @@ private fun classifyLine(source: CharSequence, start: Int, end: Int): MarkdownLi
     val match = BLOCK.matchAt(source, start)
     // A marker that runs past the end of its own line belongs to the next line, not this one.
     val markerEnd = match?.let { it.range.last + 1 }
-    if (match == null || markerEnd == null || markerEnd > end) return body
-    val hashes = match.groups["hashes"]?.value
-    val box = match.groups["box"]?.value
+    val hashes = match?.groups?.get("hashes")?.value
+    val box = match?.groups?.get("box")?.value
     return when {
+        match == null || markerEnd == null -> numberedLine(source, body)
+        markerEnd > end -> body
         hashes != null ->
             body.copy(kind = BlockKind.Heading, level = hashes.length, markerEnd = markerEnd)
         box != null ->
             body.copy(kind = BlockKind.Task, markerEnd = markerEnd, checked = box.isNotBlank())
-        match.groups["bullet"] != null ->
-            body.copy(kind = BlockKind.Bullet, markerEnd = markerEnd)
-        else -> body.copy(
-            kind = BlockKind.Numbered,
-            level = match.groups["number"]?.value?.toIntOrNull() ?: 1,
-            markerEnd = markerEnd,
-        )
+        else -> body.copy(kind = BlockKind.Bullet, markerEnd = markerEnd)
     }
 }
 
@@ -303,11 +297,11 @@ private fun indentOf(source: CharSequence, start: Int, end: Int): Int {
 private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<InlineSpan> {
     val codeLines = lines.filter { it.kind == BlockKind.Code }
     val accepted = mutableListOf<InlineSpan>()
-    INLINE_PATTERNS.forEach { (emphasis, pattern) ->
-        pattern.findAll(source).forEach { match ->
+    INLINE_PATTERNS.forEach { (emphasis, find) ->
+        find(source).forEach { range ->
             val span = InlineSpan(
-                start = match.range.first,
-                end = match.range.last + 1,
+                start = range.first,
+                end = range.last + 1,
                 markerLength = emphasis.marker.length,
                 emphasis = emphasis,
             )
@@ -320,7 +314,7 @@ private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<I
 }
 
 /** The marker text a block kind is written with. */
-internal fun blockMarker(kind: BlockKind, level: Int): String = when (kind) {
+fun blockMarker(kind: BlockKind, level: Int): String = when (kind) {
     BlockKind.Body, BlockKind.Code -> ""
     BlockKind.Heading -> "#".repeat(level.coerceIn(1, MAX_HEADING_LEVEL)) + " "
     BlockKind.Bullet -> "- "

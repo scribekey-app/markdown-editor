@@ -1,5 +1,9 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.TextEdit
 import androidx.compose.ui.text.TextRange
 
 /**
@@ -146,7 +150,7 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
             blocks.first().start,
             blocks.last().end,
             replacement,
-            movedSelection(selection, placed, placed[to - low], replacement.length),
+            movedSelection(selection, placed, placed[to - low], replacement.length).toSourceRange(),
         )
     }
 }

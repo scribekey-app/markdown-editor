@@ -1,8 +1,8 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.test.Test
 
 /**
  * The parser is shared by the renderer and the toolbar, so every offset it returns is used both to
@@ -119,7 +119,7 @@ class MarkdownModelTest {
 
 
     @Test
-    fun `a checkbox is a task, ticked or not`() {
+    fun `a checkbox is a task ticked or not`() {
         listOf("- [ ] todo" to false, "- [x] done" to true, "- [X] done" to true).forEach { (source, ticked) ->
             val line = parseMarkdown(source).lines.single()
             assertEquals(BlockKind.Task, line.kind)
@@ -129,7 +129,7 @@ class MarkdownModelTest {
     }
 
     @Test
-    fun `indentation is counted, and the marker starts after it`() {
+    fun `indentation is counted and the marker starts after it`() {
         val line = parseMarkdown("    - alpha").lines.single()
         assertEquals(BlockKind.Bullet, line.kind)
         assertEquals(4, line.indent)

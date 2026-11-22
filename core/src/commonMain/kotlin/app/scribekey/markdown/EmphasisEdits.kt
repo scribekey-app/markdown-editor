@@ -6,6 +6,12 @@
 package app.scribekey.ui.home.editor
 
 import androidx.compose.ui.text.TextRange
+import app.scribekey.markdown.Emphasis
+import app.scribekey.markdown.InlineSpan
+import app.scribekey.markdown.SourceRange
+import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.emptyEmphasisAt
+import app.scribekey.markdown.parseMarkdown
 
 /**
  * One inline format over the selection, or over the word under a collapsed cursor.
@@ -27,14 +33,14 @@ internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emph
     // writes a second empty pair and the third writes a third. Pressing again takes the pair back.
     // It is checked after the parser, not before, so a cursor resting between two adjacent runs
     // still unwraps the run it is touching rather than fusing the two.
-    val emptyPair = emptyEmphasisAt(source, selection, marker)
+    val emptyPair = emptyEmphasisAt(source, selection.toSourceRange(), marker)
     return when (emptyPair) {
         null -> wrapEmphasis(source, target, marker)
         else -> TextEdit(
             start = emptyPair.min,
             end = emptyPair.max,
             replacement = "",
-            selection = TextRange(emptyPair.min),
+            selection = SourceRange(emptyPair.min),
         )
     }
 }
@@ -53,7 +59,7 @@ internal fun insertLink(selection: TextRange, text: String, url: String): TextEd
         start = selection.min,
         end = selection.max,
         replacement = written,
-        selection = TextRange(selection.min + written.length),
+        selection = SourceRange(selection.min + written.length),
     )
 }
 
@@ -63,7 +69,7 @@ private fun unwrapEmphasis(source: String, span: InlineSpan): TextEdit {
         start = span.start,
         end = span.end,
         replacement = inner,
-        selection = TextRange(span.start, span.start + inner.length),
+        selection = SourceRange(span.start, span.start + inner.length),
     )
 }
 
@@ -77,25 +83,7 @@ private fun wrapEmphasis(source: String, target: TextRange, marker: String): Tex
     } else {
         TextRange(target.min, target.min + wrapped.length)
     }
-    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret)
-}
-
-/**
- * The empty delimiter pair a collapsed cursor is sitting inside, delimiters included.
- *
- * The caller passes one marker at a time and [Emphasis] is walked in declaration order, which
- * matters for `**|**`: the two characters either side of the cursor are asterisks, and italic is
- * `_`, so the italic check cannot claim the same pair.
- */
-internal fun emptyEmphasisAt(source: CharSequence, selection: TextRange, marker: String): TextRange? {
-    val start = selection.min - marker.length
-    val end = selection.min + marker.length
-    val wrapped = selection.collapsed &&
-        start >= 0 &&
-        end <= source.length &&
-        source.startsWith(marker, start) &&
-        source.startsWith(marker, selection.min)
-    return if (wrapped) TextRange(start, end) else null
+    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret.toSourceRange())
 }
 
 /** The word under [offset]. Collapsed when the cursor is not touching one. */

@@ -2,6 +2,12 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.BlockKind
+import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.parseMarkdownLines
+import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.taskToggleAtSourceOffset
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -65,7 +71,7 @@ internal fun listItemActions(
     .take(MAX_ITEMS_WITH_ACTIONS)
     .flatMap { (line, text) ->
         listOfNotNull(
-            taskToggleAtSourceOffset(source, line.start, selection)?.let {
+            taskToggleAtSourceOffset(source, line.start, selection.toSourceRange())?.let {
                 ListItemAction(if (line.checked) labels.uncheck(text) else labels.check(text), it)
             },
             moveListItem(source, selection, line.start, -1)?.let { ListItemAction(labels.moveUp(text), it) },
@@ -93,7 +99,7 @@ internal fun caretItemActions(
 ): List<ListItemAction> {
     val at = selection.min
     val line = parseMarkdownLines(source, at, at).lineAt(at)
-    val toggle = taskToggleAtSourceOffset(source, at, selection)?.let {
+    val toggle = taskToggleAtSourceOffset(source, at, selection.toSourceRange())?.let {
         ListItemAction(if (line.checked) labels.caretUncheck else labels.caretCheck, it)
     }
     // Read on every caret move: the whole text is parsed only on a line that can be an item.
