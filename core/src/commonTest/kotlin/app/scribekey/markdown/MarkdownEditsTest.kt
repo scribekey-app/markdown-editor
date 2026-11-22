@@ -215,4 +215,26 @@ class MarkdownEditsTest {
         assertEquals("````\nalpha\n```\nomega\n````", fenced)
         assertEquals(source, apply(fenced, toggleCodeBlock(fenced, SourceRange(7))))
     }
+
+    @Test
+    fun `a fence below a level 3 heading unwraps`() {
+        val source = "### h\n```\nx\n```"
+        assertEquals("### h\nx", apply(source, toggleCodeBlock(source, SourceRange(11))))
+    }
+
+    @Test
+    fun `a fence below the number 3 unwraps`() {
+        val source = "3. a\n```\nx\n```"
+        assertEquals("3. a\nx", apply(source, toggleCodeBlock(source, SourceRange(10))))
+    }
+
+    @Test
+    fun `a heading and a number between two fenced blocks leave both unwrappable`() {
+        val source = "```\none\n```\n### h\n3. a\n```\ntwo\n```"
+        assertEquals("one\n### h\n3. a\n```\ntwo\n```", apply(source, toggleCodeBlock(source, SourceRange(5))))
+        assertEquals(
+            "```\none\n```\n### h\n3. a\ntwo",
+            apply(source, toggleCodeBlock(source, SourceRange(source.length - 6))),
+        )
+    }
 }

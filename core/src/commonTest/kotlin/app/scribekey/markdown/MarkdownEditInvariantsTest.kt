@@ -166,7 +166,6 @@ class MarkdownEditInvariantsTest {
             if (touched.any { it.kind == BlockKind.Code }) return@casesThatApply false
             val first = toggleCodeBlock(case.text, case.selection)
             val once = first.applyTo(case.text)
-            if (skipsKnownFenceFailure(once, first.start)) return@casesThatApply false
             val second = toggleCodeBlock(once, first.selection)
             val twice = second.applyTo(once)
             check(twice == case.text) {
@@ -293,16 +292,6 @@ class MarkdownEditInvariantsTest {
         }
         return applied
     }
-
-    /**
-     * `fenceRun` mistakes a heading of level 3 or more, or a number of 3 or more, for a fence
-     * (see [MarkdownKnownFailuresTest], listed on #2081), so a fence with one above it cannot be unwrapped.
-     * Only that precondition is skipped; every other text still has to undo.
-     */
-    private fun skipsKnownFenceFailure(text: String, fenceStart: Int): Boolean =
-        parseMarkdown(text).lines.any {
-            it.start < fenceStart && it.kind != BlockKind.Code && it.level >= CODE_FENCE.length
-        }
 
     private fun diagramsFor(case: MarkdownCase): List<MarkerRewrite> {
         val line = parseMarkdown(case.text).lines.firstOrNull { it.end > it.start && it.start >= case.window.min }
