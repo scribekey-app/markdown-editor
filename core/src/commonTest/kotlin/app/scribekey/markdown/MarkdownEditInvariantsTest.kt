@@ -147,6 +147,40 @@ class MarkdownEditInvariantsTest {
     }
 
     @Test
+    fun `emphasis toggles undo themselves`() {
+        val applied = casesThatApply { case ->
+            var ran = false
+            Emphasis.entries.forEach { emphasis ->
+                val first = toggleEmphasis(case.text, case.selection, emphasis)
+                val once = first.applyTo(case.text)
+                // A wrap the parser cannot read back as a run of this kind (one across a line break,
+                // or around its own marker) is wrapped again by the next press: a known failure (see
+                // [MarkdownKnownFailuresTest], listed on #2081), so only that precondition is skipped.
+                val wrapped = first.replacement.length > first.end - first.start
+                val readsBack = first.selection.collapsed || parseMarkdown(once).inline.any {
+                    it.emphasis == emphasis && first.selection.min >= it.start && first.selection.max <= it.end
+                }
+                val known = skipsKnownEmptyPairFailure(once, first, emphasis) ||
+                    skipsKnownBacktickRunFailure(case.text, first, emphasis)
+                if ((!wrapped || readsBack) && !known) {
+                    val second = toggleEmphasis(once, first.selection, emphasis)
+                    val twice = second.applyTo(once)
+                    // Taking back a pair the text already held leaves the cursor on whatever it lands
+                    // beside; when that is a word, the next press wraps the word, as it should.
+                    val removedThenWrapped = first.replacement.isEmpty() && first.selection.collapsed &&
+                        second.end > second.start && second.replacement.length > second.end - second.start
+                    check(twice == case.text || removedThenWrapped) {
+                        undoFailure(case, "toggleEmphasis($emphasis)", twice, once, first, second)
+                    }
+                    ran = true
+                }
+            }
+            ran
+        }
+        assertTrue(applied >= MIN_APPLICABLE, "only $applied cases applied")
+    }
+
+    @Test
     fun `indent then outdent undo themselves`() {
         everyCase { case ->
             val first = indentLines(case.text, case.selection, increase = true)
@@ -292,6 +326,24 @@ class MarkdownEditInvariantsTest {
         }
         return applied
     }
+
+    /**
+     * An empty pair written beside a lone marker of its kind on the line reads, with that marker, as
+     * a run that holds the cursor (see [MarkdownKnownFailuresTest], listed on #2081), so the second
+     * press unwraps that run. Only that precondition is skipped: a wrap that left the cursor in a run.
+     */
+    private fun skipsKnownEmptyPairFailure(once: String, first: TextEdit, emphasis: Emphasis): Boolean =
+        first.selection.collapsed && first.replacement.length > first.end - first.start &&
+            parseMarkdown(once).inline.any {
+                it.emphasis == emphasis && first.selection.min in it.start..it.end
+            }
+
+    /**
+     * Inline code reads one backtick of a longer run as its marker (see [MarkdownKnownFailuresTest],
+     * listed on #2081). Only a code edit with a backtick right outside its range is skipped.
+     */
+    private fun skipsKnownBacktickRunFailure(text: String, first: TextEdit, emphasis: Emphasis): Boolean =
+        emphasis == Emphasis.Code && (text.getOrNull(first.start - 1) == '`' || text.getOrNull(first.end) == '`')
 
     private fun diagramsFor(case: MarkdownCase): List<MarkerRewrite> {
         val line = parseMarkdown(case.text).lines.firstOrNull { it.end > it.start && it.start >= case.window.min }
