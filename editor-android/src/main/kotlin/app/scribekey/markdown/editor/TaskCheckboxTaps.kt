@@ -32,7 +32,7 @@ internal fun Modifier.taskCheckboxTaps(
     layoutResult: () -> TextLayoutResult?,
     onFormat: (TextEdit) -> Unit,
     editing: () -> Boolean = { true },
-    slots: () -> List<Pair<Int, MomentMark>> = { emptyList() },
+    slots: () -> List<Pair<Int, InlineMark>> = { emptyList() },
     drag: ListItemDrag,
 ): Modifier = pointerInput(textState, onFormat) {
     awaitEachGesture {
@@ -92,5 +92,5 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
     if (item.kind == BlockKind.Bullet || tapped == null) item.markerEnd else toSource(tapped)
 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
-internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, MomentMark>>): Int =
+internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }

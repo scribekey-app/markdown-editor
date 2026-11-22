@@ -10,5 +10,5 @@ internal fun TextRange.toSourceRange(): SourceRange = SourceRange(start, end)
 
 internal fun SourceRange.toTextRange(): TextRange = TextRange(start, end)
 
-/** Each drawn diagram as the one [DIAGRAM_SLOT] the field shows in place of its fence. */
-internal fun List<DiagramSlot>.asRewrites(): List<MarkerRewrite> = map { MarkerRewrite(it.start, it.end, DIAGRAM_SLOT) }
+/** Each drawn block as the one [BLOCK_SLOT] the field shows in place of its fence. */
+internal fun List<BlockSlot>.asRewrites(): List<MarkerRewrite> = map { MarkerRewrite(it.start, it.end, BLOCK_SLOT) }

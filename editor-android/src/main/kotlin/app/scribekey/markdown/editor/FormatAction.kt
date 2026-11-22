@@ -3,22 +3,19 @@ package app.scribekey.ui.home.editor
 import app.scribekey.markdown.toggleEmphasis
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.Emphasis
-import app.scribekey.markdown.DEFAULT_HEADING_LEVEL
 import app.scribekey.markdown.TextEdit
 import app.scribekey.markdown.toggleBlock
 import app.scribekey.markdown.indentLines
 import app.scribekey.markdown.toggleCodeBlock
 import app.scribekey.markdown.ActiveFormats
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
-import app.scribekey.ui.icons.AppIcons
 
 /**
  * Every control the formatting toolbar can carry.
  *
  * Declaration order is the default order of the row, and it is also the order the customise sheet
- * opens in. Adding one is a value here plus a branch in [icon], [directEdit] and [isActive]; the row
- * itself has no list of controls to keep in step.
+ * opens in. Adding one is a value here plus a branch in [directEdit] and [isActive], and an icon in
+ * the toolbar's mapping; the row itself has no list of controls to keep in step.
  */
 internal enum class FormatAction(val label: String) {
     Heading("Heading"),
@@ -35,41 +32,6 @@ internal enum class FormatAction(val label: String) {
     Indent("Indent"),
     Outdent("Outdent"),
 }
-
-internal val FormatAction.icon: ImageVector
-    get() = when (this) {
-        FormatAction.Heading -> AppIcons.FormatH2
-        FormatAction.Bold -> AppIcons.FormatBold
-        FormatAction.Italic -> AppIcons.FormatItalic
-        FormatAction.Bullet -> AppIcons.FormatListBulleted
-        FormatAction.Numbered -> AppIcons.FormatListNumbered
-        FormatAction.Checklist -> AppIcons.Checklist
-        FormatAction.Highlight -> AppIcons.FormatInkHighlighter
-        FormatAction.Strikethrough -> AppIcons.FormatStrikethrough
-        FormatAction.InlineCode -> AppIcons.Code
-        FormatAction.CodeBlock -> AppIcons.CodeBlocks
-        FormatAction.Link -> AppIcons.Link
-        FormatAction.Indent -> AppIcons.FormatIndentIncrease
-        FormatAction.Outdent -> AppIcons.FormatIndentDecrease
-    }
-
-private val HEADING_ICONS = listOf(
-    AppIcons.FormatH1,
-    AppIcons.FormatH2,
-    AppIcons.FormatH3,
-    AppIcons.FormatH4,
-    AppIcons.FormatH5,
-    AppIcons.FormatH6,
-)
-
-/**
- * The heading level a marker writes, shown on the control so it says which size is set.
- *
- * No heading falls back to the level a press would write if the menu were not there, so the control
- * looks the same before and after the one round trip that changes nothing.
- */
-internal fun headingIcon(level: Int?): ImageVector =
-    HEADING_ICONS.getOrElse((level ?: DEFAULT_HEADING_LEVEL) - 1) { HEADING_ICONS[DEFAULT_HEADING_LEVEL - 1] }
 
 /**
  * The splice one press produces, or null for the two that have to ask something first.

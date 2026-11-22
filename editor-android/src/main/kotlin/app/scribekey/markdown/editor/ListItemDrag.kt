@@ -30,7 +30,7 @@ import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
-import app.scribekey.ui.designsystem.ScribeComponentSize
+import androidx.compose.ui.unit.dp
 
 /**
  * One surface's drag: where its insertion line is drawn, and what its gestures need from the
@@ -47,9 +47,10 @@ internal class ListItemDrag {
     internal var focus: FocusRequester? = null
     internal var editable: Boolean = false
     internal var reach: Dp = Dp.Hairline
+    internal var lineWidth: Dp = Dp.Hairline
 
-    /** The diagrams the field draws for a source, so a lookup below one lands on the drawn line. */
-    internal var diagrams: (String) -> List<DiagramSlot> = { emptyList() }
+    /** The blocks the field draws for a source, so a lookup below one lands on the drawn line. */
+    internal var diagrams: (String) -> List<BlockSlot> = { emptyList() }
 
     /** The field's tap, done here because a down on a glyph is consumed: focus, keyboard, caret. */
     fun placeCaret(state: TextFieldState, at: Int) {
@@ -61,10 +62,11 @@ internal class ListItemDrag {
 
 @Composable
 internal fun rememberListItemDrag(
+    style: EditorStyle,
     focus: FocusRequester? = null,
     editable: Boolean = false,
     reach: Dp = Dp.Hairline,
-    diagrams: (String) -> List<DiagramSlot> = { emptyList() },
+    diagrams: (String) -> List<BlockSlot> = { emptyList() },
 ): ListItemDrag {
     val color = MaterialTheme.colorScheme.primary
     val haptic = LocalHapticFeedback.current
@@ -77,6 +79,7 @@ internal fun rememberListItemDrag(
         this.focus = focus
         this.editable = editable
         this.reach = reach
+        this.lineWidth = style.dropLineDp.dp
         this.diagrams = diagrams
     }
 }
@@ -85,7 +88,7 @@ internal fun rememberListItemDrag(
 internal fun Modifier.listItemDropLine(drag: ListItemDrag): Modifier = drawWithContent {
     drawContent()
     val y = drag.lineY ?: return@drawWithContent
-    drawLine(drag.color, Offset(0f, y), Offset(size.width, y), ScribeComponentSize.listDropLine.toPx())
+    drawLine(drag.color, Offset(0f, y), Offset(size.width, y), drag.lineWidth.toPx())
 }
 
 /** What a consumed down on a glyph became. */

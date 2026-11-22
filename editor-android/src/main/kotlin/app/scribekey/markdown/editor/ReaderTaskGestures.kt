@@ -29,10 +29,11 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
-import app.scribekey.ui.designsystem.ScribeSpacing
+import androidx.compose.ui.unit.dp
 
 /** While reading, a tap on an item's first letters ticks its box; while editing it places the cursor. */
-internal fun taskBoxReach(editing: Boolean): Dp = if (editing) Dp.Hairline else ScribeSpacing.xl
+internal fun taskBoxReach(editing: Boolean, style: EditorStyle): Dp =
+    if (editing) Dp.Hairline else style.taskBoxReachDp.dp
 
 /**
  * The tick for a box drawn at [drawnOffset] in one part of a Document, whose text is [partText] and
@@ -55,8 +56,9 @@ internal fun Modifier.readerTaskGestures(
     layout: () -> TextLayoutResult?,
     onEdit: (TextEdit) -> Unit,
     drag: ListItemDrag,
+    style: EditorStyle,
 ): Modifier = pointerInput(partText, partStart, onEdit) {
-    val reach = taskBoxReach(editing = false).toPx()
+    val reach = taskBoxReach(editing = false, style).toPx()
     val rewrites = markerRewrites(partText, SourceRange(0), editing = false)
     val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, drawn) }
     awaitEachGesture {
@@ -102,18 +104,20 @@ internal fun ReaderPartText(
     style: TextStyle,
     color: Color,
     onEdit: ((TextEdit) -> Unit)?,
+    editorStyle: EditorStyle,
     modifier: Modifier = Modifier,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val interactive = if (onEdit == null) {
         Modifier
     } else {
-        val labels = rememberListItemLabels()
+        val labels = editorStyle.labels
         val actions = remember(source, partStart, partText, labels) {
             listItemActions(source, partStart, partStart + partText.length, TextRange.Zero, labels)
         }
-        val drag = rememberListItemDrag()
-        Modifier.readerTaskGestures(partText, partStart, { layout }, onEdit, drag).listItemActions(actions, onEdit)
+        val drag = rememberListItemDrag(editorStyle)
+        Modifier.readerTaskGestures(partText, partStart, { layout }, onEdit, drag, editorStyle)
+            .listItemActions(actions, onEdit)
     }
     Text(
         markdownPresentationThemed(AnnotatedString(partText)),
