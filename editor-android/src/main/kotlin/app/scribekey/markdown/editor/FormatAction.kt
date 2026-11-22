@@ -1,5 +1,6 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.toggleEmphasis
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.Emphasis
 import app.scribekey.markdown.DEFAULT_HEADING_LEVEL
@@ -79,11 +80,11 @@ internal fun headingIcon(level: Int?): ImageVector =
  */
 internal fun FormatAction.directEdit(source: String, selection: TextRange): TextEdit? = when (this) {
     FormatAction.Heading, FormatAction.Link -> null
-    FormatAction.Bold -> toggleEmphasis(source, selection, Emphasis.Bold)
-    FormatAction.Italic -> toggleEmphasis(source, selection, Emphasis.Italic)
-    FormatAction.Highlight -> toggleEmphasis(source, selection, Emphasis.Highlight)
-    FormatAction.Strikethrough -> toggleEmphasis(source, selection, Emphasis.Strikethrough)
-    FormatAction.InlineCode -> toggleEmphasis(source, selection, Emphasis.Code)
+    FormatAction.Bold -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Bold)
+    FormatAction.Italic -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Italic)
+    FormatAction.Highlight -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Highlight)
+    FormatAction.Strikethrough -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Strikethrough)
+    FormatAction.InlineCode -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Code)
     FormatAction.Bullet -> toggleBlock(source, selection.toSourceRange(), BlockKind.Bullet)
     FormatAction.Numbered -> toggleBlock(source, selection.toSourceRange(), BlockKind.Numbered)
     FormatAction.Checklist -> toggleBlock(source, selection.toSourceRange(), BlockKind.Task)

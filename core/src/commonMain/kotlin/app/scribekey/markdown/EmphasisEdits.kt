@@ -3,15 +3,9 @@
 // a heading or a bullet is a line prefix the whole line agrees on, while emphasis is a pair of
 // delimiters around whatever the cursor happens to be touching.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import androidx.compose.ui.text.TextRange
-import app.scribekey.markdown.Emphasis
-import app.scribekey.markdown.InlineSpan
-import app.scribekey.markdown.SourceRange
-import app.scribekey.markdown.TextEdit
-import app.scribekey.markdown.emptyEmphasisAt
-import app.scribekey.markdown.parseMarkdown
+import app.scribekey.enhancement.PhoneUnicode
 
 /**
  * One inline format over the selection, or over the word under a collapsed cursor.
@@ -21,7 +15,7 @@ import app.scribekey.markdown.parseMarkdown
  * empty space with nothing to wrap writes the delimiters and parks the cursor between them, which
  * is the insertion style the milestone asks for without needing a pending-style mechanism.
  */
-internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emphasis): TextEdit {
+fun toggleEmphasis(source: String, selection: SourceRange, emphasis: Emphasis): TextEdit {
     val marker = emphasis.marker
     val target = if (selection.collapsed) wordAt(source, selection.min) else selection
     val existing = parseMarkdown(source).inline.firstOrNull {
@@ -33,7 +27,7 @@ internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emph
     // writes a second empty pair and the third writes a third. Pressing again takes the pair back.
     // It is checked after the parser, not before, so a cursor resting between two adjacent runs
     // still unwraps the run it is touching rather than fusing the two.
-    val emptyPair = emptyEmphasisAt(source, selection.toSourceRange(), marker)
+    val emptyPair = emptyEmphasisAt(source, selection, marker)
     return when (emptyPair) {
         null -> wrapEmphasis(source, target, marker)
         else -> TextEdit(
@@ -52,7 +46,7 @@ internal fun toggleEmphasis(source: String, selection: TextRange, emphasis: Emph
  * the one that opens a dialog first and arrives here with both halves already answered. Empty text
  * falls back to the address, because `[](https://…)` renders as nothing at all to click.
  */
-internal fun insertLink(selection: TextRange, text: String, url: String): TextEdit {
+fun insertLink(selection: SourceRange, text: String, url: String): TextEdit {
     val label = text.ifBlank { url }
     val written = "[$label]($url)"
     return TextEdit(
@@ -73,26 +67,28 @@ private fun unwrapEmphasis(source: String, span: InlineSpan): TextEdit {
     )
 }
 
-private fun wrapEmphasis(source: String, target: TextRange, marker: String): TextEdit {
+private fun wrapEmphasis(source: String, target: SourceRange, marker: String): TextEdit {
     val inner = source.substring(target.min, target.max)
     val wrapped = marker + inner + marker
     // An empty target is a cursor with no word under it: land between the delimiters so the next
     // keystroke is emphasised, rather than leaving the cursor outside them where it would not be.
     val caret = if (inner.isEmpty()) {
-        TextRange(target.min + marker.length)
+        SourceRange(target.min + marker.length)
     } else {
-        TextRange(target.min, target.min + wrapped.length)
+        SourceRange(target.min, target.min + wrapped.length)
     }
-    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret.toSourceRange())
+    return TextEdit(start = target.min, end = target.max, replacement = wrapped, selection = caret)
 }
 
 /** The word under [offset]. Collapsed when the cursor is not touching one. */
-private fun wordAt(source: String, offset: Int): TextRange {
+private fun wordAt(source: String, offset: Int): SourceRange {
     var start = offset
     while (start > 0 && source[start - 1].isEmphasisWordChar()) start--
     var end = offset
     while (end < source.length && source[end].isEmphasisWordChar()) end++
-    return TextRange(start, end)
+    return SourceRange(start, end)
 }
 
-private fun Char.isEmphasisWordChar(): Boolean = isLetterOrDigit() || this == '\'' || this == '’' || this == '-'
+// The phone's letters and digits, so every engine finds the same word (#2086).
+private fun Char.isEmphasisWordChar(): Boolean =
+    PhoneUnicode.isLetter(code) || PhoneUnicode.isDecimalDigit(code) || this == '\'' || this == '’' || this == '-'

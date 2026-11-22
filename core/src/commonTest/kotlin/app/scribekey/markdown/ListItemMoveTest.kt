@@ -1,9 +1,8 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import androidx.compose.ui.text.TextRange
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.Test
 
 /** A drag release is one [TextEdit], so every move here is checked as one applied splice. */
 class ListItemMoveTest {
@@ -11,7 +10,7 @@ class ListItemMoveTest {
     /** Moves the item on the line that starts with [line], with the cursor at that line's start. */
     private fun move(source: String, line: String, by: Int): String? {
         val at = source.indexOf(line)
-        return moveListItem(source, TextRange(at), at, by)?.applyTo(source)
+        return moveListItem(source, SourceRange(at), at, by)?.applyTo(source)
     }
 
     @Test
@@ -124,7 +123,7 @@ class ListItemMoveTest {
     @Test
     fun `the selection follows the item`() {
         val source = "- alpha\n- beta\n- gamma"
-        val selection = TextRange(source.indexOf("eta"), source.indexOf("eta") + 2)
+        val selection = SourceRange(source.indexOf("eta"), source.indexOf("eta") + 2)
         val edit = moveListItem(source, selection, source.indexOf("- beta"), 1)!!
         val result = edit.applyTo(source)
         assertEquals("- alpha\n- gamma\n- beta", result)
@@ -134,8 +133,8 @@ class ListItemMoveTest {
     @Test
     fun `a selection outside the span stays put`() {
         val source = "Notes\n- a\n- b"
-        val edit = moveListItem(source, TextRange(2), source.indexOf("- b"), -1)!!
-        assertEquals(TextRange(2), edit.selection.toTextRange())
+        val edit = moveListItem(source, SourceRange(2), source.indexOf("- b"), -1)!!
+        assertEquals(SourceRange(2), edit.selection)
     }
 
     @Test
@@ -147,9 +146,9 @@ class ListItemMoveTest {
     @Test
     fun `a selection across two items rests on the moved item`() {
         val source = "- a\n- b"
-        val edit = moveListItem(source, TextRange(2, 6), at = 0, by = 1)!!
+        val edit = moveListItem(source, SourceRange(2, 6), at = 0, by = 1)!!
 
         assertEquals("- b\n- a", edit.applyTo(source))
-        assertEquals(TextRange(4), edit.selection.toTextRange())
+        assertEquals(SourceRange(4), edit.selection)
     }
 }

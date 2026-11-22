@@ -1,10 +1,6 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import app.scribekey.markdown.BlockKind
-import app.scribekey.markdown.MarkdownLine
-import app.scribekey.markdown.parseMarkdown
-import app.scribekey.markdown.TextEdit
-import androidx.compose.ui.text.TextRange
+import app.scribekey.enhancement.PhoneUnicode
 
 /**
  * The list item whose first line holds [at], moved [by] sibling positions: -1 is up one, +2 is down
@@ -19,7 +15,7 @@ import androidx.compose.ui.text.TextRange
  * Null when [by] is 0, when the line at [at] is not a list item, or when the move would run past
  * either end of the run. The selection follows the text it was on, the moved item included.
  */
-internal fun moveListItem(source: String, selection: TextRange, at: Int, by: Int): TextEdit? {
+fun moveListItem(source: String, selection: SourceRange, at: Int, by: Int): TextEdit? {
     val list = ListLines(source, parseMarkdown(source).lines)
     val item = list.indexAt(at.coerceIn(0, source.length)).takeIf { by != 0 && list.isItem(it) }
         ?: return null
@@ -33,13 +29,13 @@ internal fun moveListItem(source: String, selection: TextRange, at: Int, by: Int
  * Where a dragged item lands when it is dropped on [target]: [by] for [moveListItem], and the
  * sibling block it lands beside, as source offsets, so the surface can draw where it goes.
  */
-internal data class ListItemDrop(val by: Int, val start: Int, val end: Int)
+data class ListItemDrop(val by: Int, val start: Int, val end: Int)
 
 /**
  * A drop of the item whose first line holds [at] on the line holding [target]. A sibling's child
  * counts as that sibling. Null on the item's own block, outside its run, or on another parent's child.
  */
-internal fun listItemDrop(source: String, at: Int, target: Int): ListItemDrop? {
+fun listItemDrop(source: String, at: Int, target: Int): ListItemDrop? {
     val list = ListLines(source, parseMarkdown(source).lines)
     val item = list.indexAt(at.coerceIn(0, source.length)).takeIf { list.isItem(it) } ?: return null
     val line = list.indexAt(target.coerceIn(0, source.length))
@@ -50,21 +46,48 @@ internal fun listItemDrop(source: String, at: Int, target: Int): ListItemDrop? {
 }
 
 /** Whether [line] is an item [moveListItem] moves: a bullet, task or numbered line, `1)` included. */
-internal fun isListItemLine(source: String, line: MarkdownLine): Boolean = ListLines(source, listOf(line)).isItem(0)
+fun isListItemLine(source: String, line: MarkdownLine): Boolean = ListLines(source, listOf(line)).isItem(0)
 
 /**
  * The numbered item whose `1.` or `1)` holds source offset [at], up to just past its delimiter,
  * where a tap on the delimiter's right half lands. Null anywhere else.
  */
-internal fun listNumberLineAt(source: String, at: Int): MarkdownLine? {
+fun listNumberLineAt(source: String, at: Int): MarkdownLine? {
     val list = ListLines(source, parseMarkdown(source).lines)
     val index = list.indexAt(at.coerceIn(0, source.length))
     val number = list.numberAt(index) ?: return null
     return list.lines[index].takeIf { at in it.start..number.last + 1 }
 }
 
-/** `1.` and `1)` alike; the parser only reads the first, and a move must keep either. */
-private val NUMBER_MARKER = Regex("""[ \t]*(\d{1,9}[.)])[ \t]+""")
+/**
+ * The digits and delimiter of a `1.` or `1)` marker after the indentation at [from] in [source], when
+ * at least one space or tab follows and the marker ends by [end]; else null. The parser only reads `.`,
+ * and a move must keep either. What `[ \t]*(\d{1,9}[.)])[ \t]+` found on the phone, whose `\d` is any
+ * decimal digit (a surrogate pair read whole); the JDK's and Kotlin/Native's are ASCII (#2086).
+ */
+fun listNumberMarker(source: String, from: Int, end: Int): IntRange? {
+    val first = pastSpacesAndTabs(source, from)
+    var at = first
+    var digits = 0
+    while (at < source.length && digits <= MAX_LIST_NUMBER_DIGITS) {
+        val cp = PhoneUnicode.codePointAt(source, at)
+        if (!PhoneUnicode.isDecimalDigit(cp)) break
+        at += PhoneUnicode.charCount(cp)
+        digits++
+    }
+    val delimiter = source.getOrNull(at)
+    if (digits !in 1..MAX_LIST_NUMBER_DIGITS || (delimiter != '.' && delimiter != ')')) return null
+    val past = pastSpacesAndTabs(source, at + 1)
+    return (first..at).takeIf { past > at + 1 && past <= end }
+}
+
+private fun pastSpacesAndTabs(source: String, from: Int): Int {
+    var at = from
+    while (at < source.length && (source[at] == ' ' || source[at] == '\t')) at++
+    return at
+}
+
+private const val MAX_LIST_NUMBER_DIGITS = 9
 
 private val ITEM_KINDS = setOf(BlockKind.Bullet, BlockKind.Task, BlockKind.Numbered)
 
@@ -88,14 +111,13 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
     fun numberAt(index: Int): IntRange? {
         val line = lines[index]
         if (line.kind != BlockKind.Body && line.kind != BlockKind.Numbered) return null
-        val match = NUMBER_MARKER.matchAt(source, line.start)?.takeIf { it.range.last < line.end }
-        return match?.groups?.get(1)?.range
+        return listNumberMarker(source, line.start, line.end)
     }
 
     private fun isBreak(index: Int): Boolean {
         val line = lines[index]
         return line.kind == BlockKind.Heading || line.kind == BlockKind.Code ||
-            source.substring(line.start, line.end).isBlank()
+            (line.start until line.end).all { PhoneUnicode.isWhitespace(source[it]) }
     }
 
     /** The line index past [item]'s block: the item and every deeper line under it. */
@@ -127,7 +149,7 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
     fun block(item: Int): ItemBlock =
         ItemBlock(lines[item].start, lines[blockEnd(item) - 1].end, numberAt(item))
 
-    fun reordered(siblings: List<Int>, from: Int, to: Int, selection: TextRange): TextEdit {
+    fun reordered(siblings: List<Int>, from: Int, to: Int, selection: SourceRange): TextEdit {
         val low = minOf(from, to)
         val blocks = siblings.subList(low, maxOf(from, to) + 1).map(::block)
         val order = blocks.toMutableList().apply { add(to - low, removeAt(from - low)) }
@@ -150,7 +172,7 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
             blocks.first().start,
             blocks.last().end,
             replacement,
-            movedSelection(selection, placed, placed[to - low], replacement.length).toSourceRange(),
+            movedSelection(selection, placed, placed[to - low], replacement.length),
         )
     }
 }
@@ -161,11 +183,11 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
  * selection rests at the start of the [moved] item instead.
  */
 private fun movedSelection(
-    selection: TextRange,
+    selection: SourceRange,
     placed: List<PlacedBlock>,
     moved: PlacedBlock,
     replacementLength: Int,
-): TextRange {
+): SourceRange {
     val start = placed.minOf { it.block.start }
     val end = placed.maxOf { it.block.end }
     fun homeOf(offset: Int) = placed.firstOrNull { offset in it.block.start..it.block.end }
@@ -183,8 +205,8 @@ private fun movedSelection(
     }
     val homes = listOf(homeOf(selection.start), homeOf(selection.end))
     return if (homes.none { it == null } && homes[0] !== homes[1]) {
-        TextRange(moved.start)
+        SourceRange(moved.start)
     } else {
-        TextRange(map(selection.start), map(selection.end))
+        SourceRange(map(selection.start), map(selection.end))
     }
 }

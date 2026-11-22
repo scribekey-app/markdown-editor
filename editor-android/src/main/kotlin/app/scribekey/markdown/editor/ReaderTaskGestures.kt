@@ -4,6 +4,9 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.sourceOffsetAtDrawn
+import app.scribekey.markdown.listGlyphLineAt
+import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.TextEdit
 import app.scribekey.markdown.markerRewrites
@@ -80,7 +83,7 @@ internal fun Modifier.readerTaskGestures(
                 press.up.consume()
                 onEdit(edit)
             }
-            is GlyphPress.Drop -> moveListItem(partText, TextRange.Zero, item, press.by)
+            is GlyphPress.Drop -> moveListItem(partText, SourceRange(0), item, press.by)
                 ?.let { onEdit(it.copy(start = it.start + partStart, end = it.end + partStart)) }
             null -> Unit
         }

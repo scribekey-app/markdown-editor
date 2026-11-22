@@ -2,6 +2,8 @@
 
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.isListItemLine
+import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.MarkdownLine
 import app.scribekey.markdown.parseMarkdown
@@ -70,12 +72,13 @@ internal fun listItemActions(
     // the menu; page this, or give each paragraph its own node, if people use longer lists by action.
     .take(MAX_ITEMS_WITH_ACTIONS)
     .flatMap { (line, text) ->
+        val range = selection.toSourceRange()
         listOfNotNull(
             taskToggleAtSourceOffset(source, line.start, selection.toSourceRange())?.let {
                 ListItemAction(if (line.checked) labels.uncheck(text) else labels.check(text), it)
             },
-            moveListItem(source, selection, line.start, -1)?.let { ListItemAction(labels.moveUp(text), it) },
-            moveListItem(source, selection, line.start, 1)?.let { ListItemAction(labels.moveDown(text), it) },
+            moveListItem(source, range, line.start, -1)?.let { ListItemAction(labels.moveUp(text), it) },
+            moveListItem(source, range, line.start, 1)?.let { ListItemAction(labels.moveDown(text), it) },
         )
     }
 
@@ -108,8 +111,8 @@ internal fun caretItemActions(
     val text = source.toString()
     return listOfNotNull(
         toggle,
-        moveListItem(text, selection, at, -1)?.let { ListItemAction(labels.caretUp, it) },
-        moveListItem(text, selection, at, 1)?.let { ListItemAction(labels.caretDown, it) },
+        moveListItem(text, selection.toSourceRange(), at, -1)?.let { ListItemAction(labels.caretUp, it) },
+        moveListItem(text, selection.toSourceRange(), at, 1)?.let { ListItemAction(labels.caretDown, it) },
     )
 }
 

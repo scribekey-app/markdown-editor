@@ -2,6 +2,7 @@ package app.scribekey.ui.home.editor
 
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.UNCHECKED_GLYPH
+import app.scribekey.markdown.listGlyphLineAt
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.ui.unit.TextUnit
@@ -28,6 +29,6 @@ class DiagramSlotLookupTest {
             diagrams = diagrams.asRewrites(),
         )
         assertEquals("```mermaid\ngraph TD\nA-->B\n```\n- [x] a", edit?.applyTo(source))
-        assertEquals(fenceEnd, listGlyphLineAt(source, box, editing = false, diagrams = diagrams)?.start)
+        assertEquals(fenceEnd, listGlyphLineAt(source, box, editing = false, diagrams = diagrams.asRewrites())?.start)
     }
 }

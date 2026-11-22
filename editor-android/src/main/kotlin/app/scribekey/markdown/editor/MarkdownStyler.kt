@@ -1,5 +1,6 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.inlineHashtags
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.Emphasis
 import app.scribekey.markdown.MarkdownLine

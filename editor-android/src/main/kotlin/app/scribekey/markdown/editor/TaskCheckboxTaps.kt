@@ -1,5 +1,8 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.sourceOffsetAtDrawn
+import app.scribekey.markdown.listGlyphLineAt
+import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.MarkdownLine
 import app.scribekey.markdown.parseMarkdown
@@ -50,7 +53,9 @@ internal fun Modifier.taskCheckboxTaps(
             }
         }
         val edit = toggleAt(down.position)
-        val glyph = drawnAt(down.position)?.let { listGlyphLineAt(source, it, editing(), selection, diagrams) }
+        val glyph = drawnAt(down.position)?.let {
+            listGlyphLineAt(source, it, editing(), selection.toSourceRange(), diagrams.asRewrites())
+        }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) return@awaitEachGesture
         down.consume()
@@ -64,7 +69,8 @@ internal fun Modifier.taskCheckboxTaps(
         // Revalidated on release: the same item, in text nothing has changed under the finger.
         if (press == null || textState.text.toString() != source) return@awaitEachGesture
         when (press) {
-            is GlyphPress.Drop -> moveListItem(source, textState.selection, item.start, press.by)?.let(onFormat)
+            is GlyphPress.Drop ->
+                moveListItem(source, textState.selection.toSourceRange(), item.start, press.by)?.let(onFormat)
             is GlyphPress.Tap -> {
                 press.up.consume()
                 val releaseEdit = edit?.takeIf { toggleAt(press.up.position) == it }

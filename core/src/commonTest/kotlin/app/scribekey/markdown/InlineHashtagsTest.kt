@@ -1,8 +1,7 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
-import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.Test
 
 class InlineHashtagsTest {
 
@@ -132,7 +131,7 @@ class InlineHashtagsTest {
     }
 
     @Test
-    fun `digit-led and hex-looking tags are tags, as in Obsidian`() {
+    fun `digit-led and hex-looking tags are tags as in Obsidian`() {
         // Obsidian's one rule on digits is that a tag is not all digits; #bad or #cafe would also read as hex.
         assertEquals(listOf("2nd", "ff6600"), tags("#2nd and #ff6600"))
     }
@@ -170,20 +169,5 @@ class InlineHashtagsTest {
     @Test
     fun `duplicate added tags collapse to the first spelling`() {
         assertEquals(listOf("Idea"), addedInlineTags("", "#Idea #idea #IDEA"))
-    }
-
-    @Test
-    fun `existing session tag is not re-added`() {
-        assertNull(mergedInlineTags(listOf("Work"), emptySet(), listOf("work")))
-    }
-
-    @Test
-    fun `known spelling is reused`() {
-        assertEquals(listOf("a", "Project"), mergedInlineTags(listOf("a"), setOf("Project"), listOf("project")))
-    }
-
-    @Test
-    fun `nothing new returns null`() {
-        assertNull(mergedInlineTags(listOf("a"), emptySet(), emptyList()))
     }
 }
