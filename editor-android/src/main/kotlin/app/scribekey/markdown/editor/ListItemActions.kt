@@ -1,6 +1,6 @@
 // What TalkBack offers in place of the gestures a list takes: a tap on a box, and (next) a drag.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.isListItemLine
 import app.scribekey.markdown.moveListItem
@@ -10,15 +10,11 @@ import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.parseMarkdownLines
 import app.scribekey.markdown.TextEdit
 import app.scribekey.markdown.taskToggleAtSourceOffset
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
-import app.scribekey.R
 
 /** One action a node offers: what TalkBack reads, and the one edit it applies. */
 internal data class ListItemAction(val label: String, val edit: TextEdit)
@@ -35,23 +31,6 @@ internal class ListItemLabels(
     val caretUp: String,
     val caretDown: String,
 )
-
-@Composable
-internal fun rememberListItemLabels(): ListItemLabels {
-    val res = LocalResources.current
-    return remember(res) {
-        ListItemLabels(
-            check = { res.getString(R.string.editor_check_item, it) },
-            uncheck = { res.getString(R.string.editor_uncheck_item, it) },
-            moveUp = { res.getString(R.string.editor_move_named_item_up, it) },
-            moveDown = { res.getString(R.string.editor_move_named_item_down, it) },
-            caretCheck = res.getString(R.string.editor_check_task),
-            caretUncheck = res.getString(R.string.editor_uncheck_task),
-            caretUp = res.getString(R.string.editor_move_item_up),
-            caretDown = res.getString(R.string.editor_move_item_down),
-        )
-    }
-}
 
 /**
  * Every list item whose first line starts in [start] until [end]: Check or Uncheck for a task, then
