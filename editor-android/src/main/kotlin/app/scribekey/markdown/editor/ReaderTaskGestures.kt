@@ -2,7 +2,7 @@
 // and a long press on a bullet or a box drags its item. Everything else is left to the
 // SelectionContainer around it.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.sourceOffsetAtDrawn
 import app.scribekey.markdown.listGlyphLineAt

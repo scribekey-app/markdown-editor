@@ -1,6 +1,6 @@
 // The Compose selection and Shared code's, converted at each call into app.scribekey.markdown.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import androidx.compose.ui.text.TextRange
 import app.scribekey.markdown.MarkerRewrite

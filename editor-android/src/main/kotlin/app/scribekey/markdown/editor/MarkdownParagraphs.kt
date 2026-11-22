@@ -2,7 +2,7 @@
 // nothing because a paragraph boundary already breaks the line there. Pure apart from the
 // ParagraphStyle it hands back, so the grouping is testable without a composition.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.MarkdownLine
 import app.scribekey.markdown.BlockKind

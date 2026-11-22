@@ -1,4 +1,4 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.sourceOffsetAtDrawn
 import app.scribekey.markdown.listGlyphLineAt

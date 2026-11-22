@@ -1,7 +1,7 @@
 // The block adapters seam (#2091, ADR 0056 decision 8): the parser finds a fenced block, and an
 // adapter the host registers gives it its meaning. A fence with no adapter stays code.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import androidx.compose.runtime.Composable
 

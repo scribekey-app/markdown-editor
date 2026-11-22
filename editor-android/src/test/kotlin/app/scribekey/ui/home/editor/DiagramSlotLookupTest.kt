@@ -1,5 +1,7 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.editor.BlockSlot
+import app.scribekey.markdown.editor.asRewrites
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.UNCHECKED_GLYPH
 import app.scribekey.markdown.listGlyphLineAt

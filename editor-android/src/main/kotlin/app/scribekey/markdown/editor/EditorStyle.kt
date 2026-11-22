@@ -1,7 +1,7 @@
 // The styling seam (#2091): what the editor draws with, decided by the host. Plain values only, so
 // a TextKit editor can fill the same shape: colours as ARGB, sizes as numbers, strings as text.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.TextUnit

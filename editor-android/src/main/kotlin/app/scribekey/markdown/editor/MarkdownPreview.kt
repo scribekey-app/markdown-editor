@@ -1,7 +1,7 @@
 // The read-only presentation: Compose styles over the drawn coordinates that
 // app.scribekey.markdown's marker rewrites and offsets give.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme

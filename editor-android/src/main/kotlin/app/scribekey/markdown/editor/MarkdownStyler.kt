@@ -1,4 +1,4 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.inlineHashtags
 import app.scribekey.markdown.BlockKind

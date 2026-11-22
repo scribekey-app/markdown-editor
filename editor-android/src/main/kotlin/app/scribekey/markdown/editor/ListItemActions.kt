@@ -1,6 +1,6 @@
 // What TalkBack offers in place of the gestures a list takes: a tap on a box, and (next) a drag.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.isListItemLine
 import app.scribekey.markdown.moveListItem

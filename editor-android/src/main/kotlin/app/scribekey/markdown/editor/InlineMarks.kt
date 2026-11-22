@@ -1,7 +1,7 @@
 // The inline marks seam (#2091): something the host draws in the text at a source offset. The field
 // inserts a slot for it that is never stored, and the host draws over where the slot was laid out.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange

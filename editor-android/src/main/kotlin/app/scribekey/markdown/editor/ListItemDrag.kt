@@ -1,7 +1,7 @@
 // A long press on a bullet or a box drags its item; release moves it there as one edit.
 // Shared by the reader's and the fields' one gesture detector, which decide what a down is first.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.listItemDrop
 import androidx.compose.foundation.gestures.waitForUpOrCancellation

@@ -2,7 +2,7 @@
 // Presentation only: the source string, its offsets and everything copied, shared or exported from
 // it stay exactly as written (ADR 0007).
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.parseMarkdown

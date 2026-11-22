@@ -2,7 +2,7 @@
 // just landed actually was, which is the whole question this file answers.
 @file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.listContinuation
 import app.scribekey.markdown.listMarkerBackspace

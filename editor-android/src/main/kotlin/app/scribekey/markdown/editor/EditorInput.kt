@@ -1,7 +1,7 @@
 // The input observers seam (#2091): each state of the field's text, as the host sees it change.
 // Observing never writes; a host that wants to change the text does it through the field.
 
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown.editor
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
