@@ -6,6 +6,7 @@ package app.scribekey.enhancement
 // one table everywhere (#1464). Regenerate the data only from a device run, never from the JVM or
 // Kotlin/Native (ADR 0041). The script and Sentence_Break tables are from a 22 Nov 2026 dump of
 // that phone (#2110); ParagraphBreaksDeviceTest checks them there at every code point.
+// The upper-case map is from a 23 Nov 2026 dump (#2173); FallbackLayoutDeviceTest checks it there.
 
 /** The phone's Unicode, read the same way on every engine. */
 // One function per question a caller asks of the tables; splitting the object would split the tables.
@@ -25,6 +26,12 @@ object PhoneUnicode {
 
     /** General category Ll: the phone's `\p{Ll}`, and what its `Char.isLowerCase()` reads (#2110). */
     fun isLowercaseLetter(cp: Int): Boolean = cp in LOWERCASE_LETTERS
+
+    /**
+     * The phone's `Character.toUpperCase(cp)`, which its `Char.uppercaseChar()` reads: one code point
+     * for one, so ß stays ß. The JDK and Kotlin/Native lack some of its Unicode 16 pairs (#2173).
+     */
+    fun uppercase(cp: Int): Int = cp + UPPERCASES.delta(cp)
 
     /**
      * The phone's `\w` (alphabetic, a mark, a decimal digit, a connector, ZWNJ or ZWJ), dumped from
@@ -141,6 +148,7 @@ private val DECIMAL_DIGITS by lazy { RangeTable(DECIMAL_DIGIT_DATA) }
 private val OTHER_NUMBERS by lazy { RangeTable(OTHER_NUMBER_DATA) }
 private val UPPERCASE_LETTERS by lazy { RangeTable(UPPERCASE_LETTER_DATA) }
 private val LOWERCASE_LETTERS by lazy { RangeTable(LOWERCASE_LETTER_DATA) }
+private val UPPERCASES by lazy { RangeTable(UPPERCASE_DATA) }
 private val NO_SPACE_SCRIPTS by lazy { RangeTable(NO_SPACE_SCRIPT_DATA) }
 private val WHITESPACE by lazy { RangeTable("9-d 1c-20 a0 1680 180e 2000-200a 2028-2029 202f 205f 3000") }
 private val REGEX_WHITESPACE by lazy { RangeTable("9-d 20 85 a0 1680 2000-200a 2028-2029 202f 205f 3000") }
@@ -331,6 +339,31 @@ private const val LOWERCASE_LETTER_DATA =
     "1d4c5-1d4cf 1d4ea-1d503 1d51e-1d537 1d552-1d56b 1d586-1d59f 1d5ba-1d5d3 1d5ee-1d607 1d622-1d63b " +
     "1d656-1d66f 1d68a-1d6a5 1d6c2-1d6da 1d6dc-1d6e1 1d6fc-1d714 1d716-1d71b 1d736-1d74e 1d750-1d755 " +
     "1d770-1d788 1d78a-1d78f 1d7aa-1d7c2 1d7c4-1d7c9 1d7cb 1df00-1df09 1df0b-1df1e 1df25-1df2a 1e922-1e943"
+
+private const val UPPERCASE_DATA =
+    "61-7a:-32 b5:743 e0-f6:-32 f8-fe:-32 ff:121 101-12f/2:-1 131:-232 133-137/2:-1 13a-148/2:-1 14b-177/2:-1 " +
+    "17a-17e/2:-1 17f:-300 180:195 183-185/2:-1 188:-1 18c:-1 192:-1 195:97 199:-1 19a:163 19b:42561 19e:130 " +
+    "1a1-1a5/2:-1 1a8:-1 1ad:-1 1b0:-1 1b4-1b6/2:-1 1b9:-1 1bd:-1 1bf:56 1c5:-1 1c6:-2 1c8:-1 1c9:-2 1cb:-1 " +
+    "1cc:-2 1ce-1dc/2:-1 1dd:-79 1df-1ef/2:-1 1f2:-1 1f3:-2 1f5:-1 1f9-21f/2:-1 223-233/2:-1 23c:-1 " +
+    "23f-240:10815 242:-1 247-24f/2:-1 250:10783 251:10780 252:10782 253:-210 254:-206 256-257:-205 259:-202 " +
+    "25b:-203 25c:42319 260:-205 261:42315 263:-207 264:42343 265:42280 266:42308 268:-209 269:-211 26a:42308 " +
+    "26b:10743 26c:42305 26f:-211 271:10749 272:-213 275:-214 27d:10727 280:-218 282:42307 283:-218 287:42282 " +
+    "288:-218 289:-69 28a-28b:-217 28c:-71 292:-219 29d:42261 29e:42258 345:84 371-373/2:-1 377:-1 " +
+    "37b-37d:130 3ac:-38 3ad-3af:-37 3b1-3c1:-32 3c2:-31 3c3-3cb:-32 3cc:-64 3cd-3ce:-63 3d0:-62 3d1:-57 " +
+    "3d5:-47 3d6:-54 3d7:-8 3d9-3ef/2:-1 3f0:-86 3f1:-80 3f2:7 3f3:-116 3f5:-96 3f8:-1 3fb:-1 430-44f:-32 " +
+    "450-45f:-80 461-481/2:-1 48b-4bf/2:-1 4c2-4ce/2:-1 4cf:-15 4d1-52f/2:-1 561-586:-48 10d0-10fa:3008 " +
+    "10fd-10ff:3008 13f8-13fd:-8 1c80:-6254 1c81:-6253 1c82:-6244 1c83-1c84:-6242 1c85:-6243 1c86:-6236 " +
+    "1c87:-6181 1c88:35266 1c8a:-1 1d79:35332 1d7d:3814 1d8e:35384 1e01-1e95/2:-1 1e9b:-59 1ea1-1eff/2:-1 " +
+    "1f00-1f07:8 1f10-1f15:8 1f20-1f27:8 1f30-1f37:8 1f40-1f45:8 1f51-1f57/2:8 1f60-1f67:8 1f70-1f71:74 " +
+    "1f72-1f75:86 1f76-1f77:100 1f78-1f79:128 1f7a-1f7b:112 1f7c-1f7d:126 1f80-1f87:8 1f90-1f97:8 1fa0-1fa7:8 " +
+    "1fb0-1fb1:8 1fb3:9 1fbe:-7205 1fc3:9 1fd0-1fd1:8 1fe0-1fe1:8 1fe5:7 1ff3:9 214e:-28 2170-217f:-16 " +
+    "2184:-1 24d0-24e9:-26 2c30-2c5f:-48 2c61:-1 2c65:-10795 2c66:-10792 2c68-2c6c/2:-1 2c73:-1 2c76:-1 " +
+    "2c81-2ce3/2:-1 2cec-2cee/2:-1 2cf3:-1 2d00-2d25:-7264 2d27:-7264 2d2d:-7264 a641-a66d/2:-1 " +
+    "a681-a69b/2:-1 a723-a72f/2:-1 a733-a76f/2:-1 a77a-a77c/2:-1 a77f-a787/2:-1 a78c:-1 a791-a793/2:-1 " +
+    "a794:48 a797-a7a9/2:-1 a7b5-a7c3/2:-1 a7c8-a7ca/2:-1 a7cd:-1 a7d1:-1 a7d7-a7db/2:-1 a7f6:-1 ab53:-928 " +
+    "ab70-abbf:-38864 ff41-ff5a:-32 10428-1044f:-40 104d8-104fb:-40 10597-105a1:-39 105a3-105b1:-39 " +
+    "105b3-105b9:-39 105bb-105bc:-39 10cc0-10cf2:-64 10d70-10d85:-32 118c0-118df:-32 16e60-16e7f:-32 " +
+    "1e922-1e943:-34"
 
 private const val NO_SPACE_SCRIPT_DATA =
     "e01-e3a e40-e5b e81-e82 e84 e86-e8a e8c-ea3 ea5 ea7-ebd ec0-ec4 ec6 ec8-ece ed0-ed9 edc-edf 1000-109f " +
