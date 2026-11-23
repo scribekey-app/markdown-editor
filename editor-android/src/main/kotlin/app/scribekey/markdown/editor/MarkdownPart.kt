@@ -110,7 +110,7 @@ private fun <T : Any> MarkdownBlock(
     val value = remember(adapter, body) { readBlock(adapter, body) }
     val watch = Modifier.onGloballyPositioned { if (!onScreen) onScreen = it.boundsInWindow().height > 0f }
     Column(watch) {
-        val drawn = value != null && adapter.Draw(value, widthDp, onScreen)
+        val drawn = value != null && adapter.draw(value, widthDp, onScreen)
         if (!drawn) fallback()
     }
 }

@@ -8,7 +8,7 @@ import androidx.compose.runtime.Composable
 /**
  * Draws the fences whose info string is [key] (matched without case).
  *
- * [read] runs outside composition: null or a throw shows the block as its source. [Draw] draws the
+ * [read] runs outside composition: null or a throw shows the block as its source. [draw] draws the
  * value [widthDp] wide and returns whether it drew; until it does, the source is shown. [visible] is
  * false until the block has come on screen, so an adapter can wait to do expensive work.
  */
@@ -18,7 +18,7 @@ internal interface BlockAdapter<T : Any> {
     fun read(body: String): T?
 
     @Composable
-    fun Draw(value: T, widthDp: Float, visible: Boolean): Boolean
+    fun draw(value: T, widthDp: Float, visible: Boolean): Boolean
 }
 
 /**
