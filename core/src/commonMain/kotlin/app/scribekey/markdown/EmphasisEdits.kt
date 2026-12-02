@@ -13,29 +13,32 @@ import app.scribekey.enhancement.PhoneUnicode
  * Unwrapping is decided by the parser rather than by looking for delimiters around the range, so
  * "is this already bold" has one answer shared with what the renderer draws. A cursor sitting in
  * empty space with nothing to wrap writes the delimiters and parks the cursor between them, which
- * is the insertion style the milestone asks for without needing a pending-style mechanism.
+ * is the insertion style the milestone asks for without needing a pending-style mechanism. A
+ * selection that spans a line break is written per line, because no inline run crosses one
+ * ([togglePerLine]).
  */
 fun toggleEmphasis(source: String, selection: SourceRange, emphasis: Emphasis): TextEdit {
     val marker = emphasis.marker
     val target = if (selection.collapsed) wordAt(source, selection.min) else selection
-    val existing = parseMarkdown(source).inline.firstOrNull {
+    val document = parseMarkdown(source)
+    val existing = document.inline.firstOrNull {
         it.emphasis == emphasis && target.min >= it.start && target.max <= it.end
     }
-    if (existing != null) return unwrapEmphasis(source, existing)
     // A cursor parked between delimiters with nothing between them yet. The parser cannot see that
     // as a run — `**` needs a character inside to be bold — so without this case the second press
     // writes a second empty pair and the third writes a third. Pressing again takes the pair back.
-    // It is checked after the parser, not before, so a cursor resting between two adjacent runs
-    // still unwraps the run it is touching rather than fusing the two.
+    // It beats a run the parser found only when neither half is a delimiter of that run, so a cursor
+    // resting between two adjacent runs still unwraps the run it is touching (#2121).
     val emptyPair = emptyEmphasisAt(source, selection, marker)
-    return when (emptyPair) {
-        null -> wrapEmphasis(source, target, marker)
-        else -> TextEdit(
-            start = emptyPair.min,
-            end = emptyPair.max,
-            replacement = "",
-            selection = SourceRange(emptyPair.min),
-        )
+        ?.takeUnless { it.delimitersRunsOf(document, emphasis) }
+    val lines = document.linesIn(target.min, target.max)
+    return when {
+        // No inline pattern crosses a line break, so one pair around a selection that touches two
+        // lines would be a marker the parser cannot read and the next press would wrap it again.
+        lines.size > 1 -> togglePerLine(source, target, document, lines, emphasis)
+        emptyPair != null -> deletePair(emptyPair)
+        existing != null -> unwrapEmphasis(source, existing)
+        else -> wrapEmphasis(source, target, marker)
     }
 }
 
@@ -56,6 +59,30 @@ fun insertLink(selection: SourceRange, text: String, url: String): TextEdit {
         selection = SourceRange(selection.min + written.length),
     )
 }
+
+/**
+ * Whether one of a pair's halves is a delimiter of a run holding text, rather than a marker someone
+ * typed into an empty pair.
+ *
+ * The parser cannot tell those apart on its own: the four asterisks in `**one****two**` are a
+ * closing and an opening delimiter, which is a shape an empty pair has too. Both halves belonging
+ * to a run means the pair is two runs meeting; either half outside every run means it is empty and
+ * is the thing the press should take back (#2121).
+ */
+private fun SourceRange.delimitersRunsOf(document: MarkdownDocument, emphasis: Emphasis): Boolean {
+    val half = (max - min) / 2
+    return SourceRange(min, min + half).isRunDelimiter(document, emphasis) &&
+        SourceRange(max - half, max).isRunDelimiter(document, emphasis)
+}
+
+private fun SourceRange.isRunDelimiter(document: MarkdownDocument, emphasis: Emphasis): Boolean =
+    document.inline.any { span ->
+        span.emphasis == emphasis && min >= span.start && max <= span.end &&
+            (span.start < min || span.end > max)
+    }
+
+private fun deletePair(pair: SourceRange): TextEdit =
+    TextEdit(start = pair.min, end = pair.max, replacement = "", selection = SourceRange(pair.min))
 
 private fun unwrapEmphasis(source: String, span: InlineSpan): TextEdit {
     val inner = source.substring(span.start + span.markerLength, span.end - span.markerLength)

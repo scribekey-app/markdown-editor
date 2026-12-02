@@ -153,15 +153,13 @@ class MarkdownEditInvariantsTest {
             Emphasis.entries.forEach { emphasis ->
                 val first = toggleEmphasis(case.text, case.selection, emphasis)
                 val once = first.applyTo(case.text)
-                // A wrap the parser cannot read back as a run of this kind (one across a line break,
-                // or around its own marker) is wrapped again by the next press: a known failure (see
-                // [MarkdownKnownFailuresTest], listed on #2081), so only that precondition is skipped.
+                // A wrap the parser cannot read back as runs of this kind (around its own marker) is
+                // wrapped again by the next press: a known failure (see [MarkdownKnownFailuresTest],
+                // listed on #2121), so only that precondition is skipped.
                 val wrapped = first.replacement.length > first.end - first.start
-                val readsBack = first.selection.collapsed || parseMarkdown(once).inline.any {
-                    it.emphasis == emphasis && first.selection.min >= it.start && first.selection.max <= it.end
-                }
-                val known = skipsKnownEmptyPairFailure(once, first, emphasis) ||
-                    skipsKnownBacktickRunFailure(case.text, first, emphasis)
+                val readsBack = first.selection.collapsed || readsBackAsRuns(once, first.selection, emphasis)
+                val known = skipsKnownBacktickRunFailure(case.text, first, emphasis) ||
+                    skipsKnownMarkerHoldingSelection(case, emphasis)
                 if ((!wrapped || readsBack) && !known) {
                     val second = toggleEmphasis(once, first.selection, emphasis)
                     val twice = second.applyTo(once)
@@ -328,19 +326,31 @@ class MarkdownEditInvariantsTest {
     }
 
     /**
-     * An empty pair written beside a lone marker of its kind on the line reads, with that marker, as
-     * a run that holds the cursor (see [MarkdownKnownFailuresTest], listed on #2081), so the second
-     * press unwraps that run. Only that precondition is skipped: a wrap that left the cursor in a run.
+     * A written wrap reads back when the runs of that emphasis in the result cover its selection with
+     * no gap: one run for a selection on one line, one per line for a selection across a line break,
+     * which is how each layout of the formatting bar's toggle writes it.
      */
-    private fun skipsKnownEmptyPairFailure(once: String, first: TextEdit, emphasis: Emphasis): Boolean =
-        first.selection.collapsed && first.replacement.length > first.end - first.start &&
-            parseMarkdown(once).inline.any {
-                it.emphasis == emphasis && first.selection.min in it.start..it.end
-            }
+    private fun readsBackAsRuns(text: String, selection: SourceRange, emphasis: Emphasis): Boolean {
+        val runs = parseMarkdown(text).inline.filter { it.emphasis == emphasis }.sortedBy { it.start }
+        var cursor = selection.min
+        runs.filter { it.end > cursor }.forEach { run ->
+            if (run.start <= cursor) cursor = maxOf(cursor, run.end)
+        }
+        return cursor >= selection.max
+    }
+
+    /**
+     * A selection whose own text holds the marker character cannot be wrapped in a way the parser
+     * reads back — `**a*b**` is not bold — so the next press wraps again (see
+     * [MarkdownKnownFailuresTest], listed on #2121). The fix is escaping the inner marker, which
+     * changes the note's text, so only this precondition is skipped.
+     */
+    private fun skipsKnownMarkerHoldingSelection(case: MarkdownCase, emphasis: Emphasis): Boolean =
+        case.text.substring(case.selection.min, case.selection.max).contains(emphasis.marker.first())
 
     /**
      * Inline code reads one backtick of a longer run as its marker (see [MarkdownKnownFailuresTest],
-     * listed on #2081). Only a code edit with a backtick right outside its range is skipped.
+     * listed on #2121). Only a code edit with a backtick right outside its range is skipped.
      */
     private fun skipsKnownBacktickRunFailure(text: String, first: TextEdit, emphasis: Emphasis): Boolean =
         emphasis == Emphasis.Code && (text.getOrNull(first.start - 1) == '`' || text.getOrNull(first.end) == '`')

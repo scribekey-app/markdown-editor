@@ -5,9 +5,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 /**
- * Failures the seeded invariants found (#2086), reduced to the smallest case and left unfixed: a
- * fix here changes what Android does, so it is listed on #2081 first. Each is ignored, not deleted:
- * remove the `@Ignore` when it is fixed, and its skip in [MarkdownEditInvariantsTest] with it.
+ * The cases the seeded invariants found (#2086), reduced to the smallest repro.
+ *
+ * A fixed case keeps its test, without the `@Ignore`, as the regression it now guards; the ones
+ * still open stay ignored with the reason they are open, and are tracked with their skip in
+ * [MarkdownEditInvariantsTest]. Listed on #2121, parent #2081.
  */
 class MarkdownKnownFailuresTest {
 
@@ -15,9 +17,8 @@ class MarkdownKnownFailuresTest {
      * Pressed on a cursor with no word, emphasis writes an empty pair (`====`) and parks the cursor
      * inside it. When a lone marker of the same kind sits on the line (`==b` after it, or `**b`
      * before it), the parser reads it with one half of the pair as a run that holds the cursor, so
-     * the second press unwraps that run instead of taking the empty pair back.
+     * the second press has to take the empty pair back rather than unwrap that run.
      */
-    @Ignore // #2081: toggleEmphasis unwraps a later run instead of the empty pair it just wrote
     @Test
     fun `a second press takes back an empty pair before a run of its kind`() {
         val source = " ==b"
@@ -27,7 +28,6 @@ class MarkdownKnownFailuresTest {
         assertEquals(source, toggleEmphasis(once, first.selection, Emphasis.Highlight).applyTo(once))
     }
 
-    @Ignore // #2081: same cause as above, through a lone opener before the pair
     @Test
     fun `a second press takes back an empty pair after a lone opener of its kind`() {
         val source = "**b "
@@ -38,16 +38,30 @@ class MarkdownKnownFailuresTest {
     }
 
     /**
-     * A wrap the parser cannot read back as a run, because it crosses a line break or holds its own
-     * marker, is wrapped again by the second press instead of being taken back.
+     * A run cannot cross a line break, so a selection spanning one is wrapped line by line: the
+     * second press then unwraps every run it covers.
      */
-    @Ignore // #2081: toggleEmphasis wraps again a selection across a line break or around its marker
     @Test
     fun `bold over a line break undoes itself`() {
         val source = "a\nb"
         val first = toggleEmphasis(source, SourceRange(0, source.length), Emphasis.Bold)
         val once = first.applyTo(source)
-        assertEquals("**a\nb**", once)
+        assertEquals("**a**\n**b**", once)
+        assertEquals(source, toggleEmphasis(once, first.selection, Emphasis.Bold).applyTo(once))
+    }
+
+    /**
+     * A selection whose text holds the marker's own character cannot be wrapped in a way the parser
+     * reads back — `**a*b**` is not bold — so the second press wraps the first one again. Fixing it
+     * means escaping the inner marker, which changes the note's text, so it stays open (#2121).
+     */
+    @Ignore // #2121: a wrap around text holding its own marker needs escaping, not a second pair
+    @Test
+    fun `bold over text holding the marker undoes itself`() {
+        val source = "a*b"
+        val first = toggleEmphasis(source, SourceRange(0, source.length), Emphasis.Bold)
+        val once = first.applyTo(source)
+        assertEquals("**a*b**", once)
         assertEquals(source, toggleEmphasis(once, first.selection, Emphasis.Bold).applyTo(once))
     }
 
@@ -56,7 +70,7 @@ class MarkdownKnownFailuresTest {
      * span `` `a` `` inside the doubled backticks, so a press unwraps one backtick from each side and
      * leaves `` `a` ``, which the second press unwraps again.
      */
-    @Ignore // #2081: a code toggle takes one backtick of a longer run as its marker
+    @Ignore // #2121: a code toggle takes one backtick of a longer run as its marker
     @Test
     fun `a code toggle inside doubled backticks undoes itself`() {
         val source = "``a``"
@@ -67,7 +81,7 @@ class MarkdownKnownFailuresTest {
     }
 
     /** Same cause: a cursor inside three backticks takes two of them as an empty pair and removes them. */
-    @Ignore // #2081: same cause as above, through an empty pair cut from three backticks
+    @Ignore // #2121: same cause as above, through an empty pair cut from three backticks
     @Test
     fun `a code toggle inside three backticks undoes itself`() {
         val source = "```a"
