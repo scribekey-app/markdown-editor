@@ -22,6 +22,7 @@ class MarkdownLinesTest {
         "a **** b\n__\n==mark== ~~gone~~ `code`",
         "_edge_\n**x**\n\n  - nested\n\t1. tab",
         "text ``` inline ticks\n```\nfenced\n```\n==h==",
+        "- a\n- ```\n  **not bold**\n  ```\n- c **b `x` y**\n* * *",
     )
 
     @Test

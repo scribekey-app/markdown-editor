@@ -2,38 +2,9 @@ package app.scribekey.markdown
 
 // Every spec example where the parser's counts differ from the expected HTML's (#2087), grouped by
 // cause. The parser is lenient on purpose (ADR 0056): it reads what the toolbar writes and leaves the
-// rest as body text. A cause headed "Possible parser bugs" is a difference that looks like a mistake
-// rather than leniency; it is listed, not fixed here. An example leaves its row when the parser comes
-// to agree with it, and a new difference needs a row with its reason.
+// rest as body text. An example leaves its row when the parser comes to agree with it, and a new
+// difference needs a row with its reason.
 internal val MARKDOWN_KNOWN_DIFFERENCES: List<Cause> = listOf(
-    Cause(
-        heading = "Possible parser bugs",
-        reason =
-            "BUG? A thematic break written with spaces (`- - -`, `* * *`) is read as a bullet: the bullet " +
-            "pattern takes any `-`, `*` or `+` and a space, and nothing reads a rule",
-        ids = listOf(
-            "commonmark-0.31.2 #11", "commonmark-0.31.2 #51", "commonmark-0.31.2 #53",
-            "commonmark-0.31.2 #54", "commonmark-0.31.2 #60", "commonmark-0.31.2 #105",
-        ),
-    ),
-    Cause(
-        heading = "Possible parser bugs",
-        reason =
-            "BUG? Bold or italic around inline code (`**`x`**`) loses the outer run: code is accepted first " +
-            "and the overlap rule drops any run that crosses it",
-        ids = listOf(
-            "commonmark-0.31.2 #479", "gfm-extensions #9",
-        ),
-    ),
-    Cause(
-        heading = "Possible parser bugs",
-        reason =
-            "BUG? A fence on a list item's own line (`- ```) is not an opening, so its indented closing line" +
-            " opens a fence that runs to the end of the text",
-        ids = listOf(
-            "commonmark-0.31.2 #318",
-        ),
-    ),
     Cause(
         heading = "Block constructs the parser leaves as body text",
         reason =
@@ -222,7 +193,7 @@ internal val MARKDOWN_KNOWN_DIFFERENCES: List<Cause> = listOf(
             "commonmark-0.31.2 #373", "commonmark-0.31.2 #376", "commonmark-0.31.2 #407",
             "commonmark-0.31.2 #408", "commonmark-0.31.2 #449", "commonmark-0.31.2 #454",
             "commonmark-0.31.2 #455", "commonmark-0.31.2 #457", "commonmark-0.31.2 #459",
-            "gfm-extensions #2", "gfm-extensions #5",
+            "gfm-extensions #2", "gfm-extensions #5", "gfm-extensions #9",
         ),
     ),
     Cause(

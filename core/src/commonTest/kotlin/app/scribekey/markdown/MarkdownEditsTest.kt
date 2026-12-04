@@ -186,6 +186,14 @@ class MarkdownEditsTest {
     }
 
     @Test
+    fun `a fence inside a list item does not throw off the blocks after it`() {
+        val source = "- ```\n  a\n  ```\n```\nb\n```"
+        assertEquals("- ```\n  a\n  ```\nb", apply(source, toggleCodeBlock(source, SourceRange(source.length - 5))))
+        val items = "- ```\n  a\n  ```\n- ```\n  b\n  ```"
+        assertEquals(items, apply(items, toggleCodeBlock(items, SourceRange(items.length - 6))))
+    }
+
+    @Test
     fun `an unterminated fence never deletes transcript lines`() {
         val source = "```\none\ntwo"
 

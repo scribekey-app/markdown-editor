@@ -164,6 +164,43 @@ class MarkdownModelTest {
     }
 
     @Test
+    fun `bold or italic around inline code keeps both runs`() {
+        val source = "**a `b` c**"
+        assertEquals(
+            listOf(Emphasis.Bold to source, Emphasis.Code to "`b`"),
+            parseMarkdown(source).inline.map { it.emphasis to source.substring(it.start, it.end) },
+        )
+        assertEquals(listOf(Emphasis.Italic, Emphasis.Code), parseMarkdown("_a `_`_").inline.map { it.emphasis })
+    }
+
+    @Test
+    fun `a run that crosses a code span is still dropped`() {
+        assertEquals(listOf(Emphasis.Code), parseMarkdown("**a `b** c`").inline.map { it.emphasis })
+    }
+
+    @Test
+    fun `a spaced thematic break is body text and not a bullet`() {
+        listOf("- - -", "* * *", " - - -", "*\t*\t*", "- - - -  ").forEach { source ->
+            assertEquals(BlockKind.Body, parseMarkdown(source).lines.single().kind, source)
+        }
+        listOf("- text", "* text", "- -", "- - x", "- * -").forEach { source ->
+            assertEquals(BlockKind.Bullet, parseMarkdown(source).lines.single().kind, source)
+        }
+    }
+
+    @Test
+    fun `a fence opened on a list item's line closes on its indented closing line`() {
+        val lines = parseMarkdown("- a\n- ```\n  b\n\n  ```\n- c\nafter").lines
+        assertEquals(
+            listOf(
+                BlockKind.Bullet, BlockKind.Bullet, BlockKind.Code, BlockKind.Code, BlockKind.Code,
+                BlockKind.Bullet, BlockKind.Body,
+            ),
+            lines.map { it.kind },
+        )
+    }
+
+    @Test
     fun `highlight and strikethrough are recognised`() {
         val document = parseMarkdown("==marked== and ~~gone~~")
         assertEquals(listOf(Emphasis.Highlight, Emphasis.Strikethrough), document.inline.map { it.emphasis })

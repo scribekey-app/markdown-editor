@@ -157,7 +157,8 @@ class MarkdownEditInvariantsTest {
                 // wrapped again by the next press: a known failure (see [MarkdownKnownFailuresTest],
                 // listed on #2121), so only that precondition is skipped.
                 val wrapped = first.replacement.length > first.end - first.start
-                val readsBack = first.selection.collapsed || readsBackAsRuns(once, first.selection, emphasis)
+                val written = SourceRange(first.start, first.start + first.replacement.length)
+                val readsBack = first.selection.collapsed || readsBackAsRuns(once, first.selection, emphasis, written)
                 val known = skipsKnownBacktickRunFailure(case.text, first, emphasis) ||
                     skipsKnownMarkerHoldingSelection(case, emphasis)
                 if ((!wrapped || readsBack) && !known) {
@@ -252,8 +253,13 @@ class MarkdownEditInvariantsTest {
                 }
             }
             var cursor = 0
+            var outer: InlineSpan? = null
             document.inline.forEach { span ->
-                check(span.start >= cursor && span.end <= document.lineAt(span.start).end) {
+                // Inline code may sit whole inside the run before it, as in `**a `b` c**` (#2105).
+                val holder = outer
+                val nested = span.emphasis == Emphasis.Code && holder != null &&
+                    span.start >= holder.start && span.end <= holder.end
+                check((nested || span.start >= cursor) && span.end <= document.lineAt(span.start).end) {
                     case.describe("run $span overlaps another or leaves its line")
                 }
                 val marker = span.emphasis.marker
@@ -262,7 +268,10 @@ class MarkdownEditInvariantsTest {
                 check(wrapped) {
                     case.describe("run $span is not wrapped in its marker")
                 }
-                cursor = span.end
+                if (!nested) {
+                    cursor = span.end
+                    outer = span
+                }
             }
         }
     }
@@ -328,10 +337,20 @@ class MarkdownEditInvariantsTest {
     /**
      * A written wrap reads back when the runs of that emphasis in the result cover its selection with
      * no gap: one run for a selection on one line, one per line for a selection across a line break,
-     * which is how each layout of the formatting bar's toggle writes it.
+     * which is how each layout of the formatting bar's toggle writes it. Only runs inside the [written]
+     * range count: a run reaching past it pairs a marker the wrap wrote with one the text already held,
+     * as when the wrap's closing marker lands inside a code span (`` _p `a _b` y_ ``) or a stray
+     * backtick run (#2121). Before code spans were blanked (#2105) such a wrap read back as no run.
      */
-    private fun readsBackAsRuns(text: String, selection: SourceRange, emphasis: Emphasis): Boolean {
-        val runs = parseMarkdown(text).inline.filter { it.emphasis == emphasis }.sortedBy { it.start }
+    private fun readsBackAsRuns(
+        text: String,
+        selection: SourceRange,
+        emphasis: Emphasis,
+        written: SourceRange,
+    ): Boolean {
+        val runs = parseMarkdown(text).inline
+            .filter { it.emphasis == emphasis && it.start >= written.min && it.end <= written.max }
+            .sortedBy { it.start }
         var cursor = selection.min
         runs.filter { it.end > cursor }.forEach { run ->
             if (run.start <= cursor) cursor = maxOf(cursor, run.end)

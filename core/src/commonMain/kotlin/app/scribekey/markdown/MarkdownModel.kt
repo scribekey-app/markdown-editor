@@ -172,7 +172,7 @@ fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): 
     val newline = source.indexOf('\n', endOffset.coerceIn(windowStart, source.length))
     val windowEnd = if (newline == -1) source.length else newline
     val window = source.subSequence(windowStart, windowEnd)
-    val lines = parseLines(window, openFenceLengthBefore(source, windowStart))
+    val lines = parseLines(window, openFenceBefore(source, windowStart))
     val inline = parseInline(window, lines)
     return MarkdownDocument(
         lines = lines.map {
@@ -183,13 +183,14 @@ fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): 
 }
 
 /**
- * The length of the fence still open where the line at [lineStart] begins, or 0 outside one.
+ * The fence still open where the line at [lineStart] begins: [FenceAdvance.nextOpenLength] is 0
+ * outside one.
  *
  * Only a line holding three backticks can open or close a fence, so every other line is skipped
  * without being looked at.
  */
-private fun openFenceLengthBefore(source: CharSequence, lineStart: Int): Int {
-    var openFenceLength = 0
+private fun openFenceBefore(source: CharSequence, lineStart: Int): FenceAdvance {
+    var open = NO_FENCE
     var searchFrom = 0
     while (searchFrom < lineStart) {
         val ticks = source.indexOf(CODE_FENCE, searchFrom)
@@ -197,30 +198,30 @@ private fun openFenceLengthBefore(source: CharSequence, lineStart: Int): Int {
         val start = source.lastIndexOf('\n', ticks - 1) + 1
         val newline = source.indexOf('\n', ticks)
         val end = if (newline == -1) source.length else newline
-        openFenceLength = advanceFence(source.subSequence(start, end), openFenceLength).nextOpenLength
+        open = advanceFence(source.subSequence(start, end), open)
         searchFrom = end + 1
     }
-    return openFenceLength
+    return open
 }
 
 // Fences are the one construct a line cannot be classified without its neighbours: the same
-// ordinary sentence is body text above the opening fence and code below it. [initialFenceLength]
-// is the fence already open where [source] starts.
-private fun parseLines(source: CharSequence, initialFenceLength: Int = 0): List<MarkdownLine> {
+// ordinary sentence is body text above the opening fence and code below it. [initialFence] is the
+// fence already open where [source] starts.
+private fun parseLines(source: CharSequence, initialFence: FenceAdvance = NO_FENCE): List<MarkdownLine> {
     val lines = mutableListOf<MarkdownLine>()
     var lineStart = 0
-    var openFenceLength = initialFenceLength
+    var open = initialFence
     while (true) {
         val newline = source.indexOf('\n', lineStart)
         val lineEnd = if (newline == -1) source.length else newline
         val text = source.subSequence(lineStart, lineEnd)
-        val fence = advanceFence(text, openFenceLength)
+        val fence = advanceFence(text, open)
         lines += when {
-            fence.boundaryLength > 0 || openFenceLength > 0 ->
+            fence.boundaryLength > 0 || open.nextOpenLength > 0 ->
                 codeLine(source, lineStart, lineEnd, fence.boundaryLength)
             else -> classifyLine(source, lineStart, lineEnd)
         }
-        openFenceLength = fence.nextOpenLength
+        open = fence
         if (newline == -1) break
         lineStart = newline + 1
     }
@@ -230,18 +231,34 @@ private fun parseLines(source: CharSequence, initialFenceLength: Int = 0): List<
 private fun fenceLength(pattern: Regex, text: CharSequence): Int =
     pattern.matchEntire(text)?.groups?.get("ticks")?.value?.length ?: 0
 
-private data class FenceAdvance(val boundaryLength: Int, val nextOpenLength: Int)
+/**
+ * What one line does to the fence state. [boundaryLength] is the fence length the line records as
+ * its level, 0 when it is no fence line; [nextOpenLength] is the fence open after it, 0 for none;
+ * [nextInItem] says that fence was opened on a list item's line.
+ */
+private data class FenceAdvance(val boundaryLength: Int, val nextOpenLength: Int, val nextInItem: Boolean = false)
 
-private fun advanceFence(text: CharSequence, openFenceLength: Int): FenceAdvance {
-    if (openFenceLength == 0) {
-        val openingLength = fenceLength(OPENING_FENCE, text)
-        return FenceAdvance(openingLength, openingLength)
-    }
-    val closingLength = fenceLength(CLOSING_FENCE, text)
-    return if (closingLength >= openFenceLength) {
-        FenceAdvance(closingLength, 0)
-    } else {
-        FenceAdvance(0, openFenceLength)
+private val NO_FENCE = FenceAdvance(0, 0)
+
+private val LIST_ITEM_KINDS = setOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task)
+
+private fun advanceFence(text: CharSequence, open: FenceAdvance): FenceAdvance {
+    val opening = open.nextOpenLength == 0
+    val openingLength = if (opening) fenceLength(OPENING_FENCE, text) else 0
+    val closingLength = if (opening) 0 else fenceLength(CLOSING_FENCE, text)
+    return when {
+        opening && (openingLength > 0 || !text.contains(CODE_FENCE)) -> FenceAdvance(openingLength, openingLength)
+        opening -> {
+            // `- ```` opens a fence inside its item: the line stays the item, and the lines below are code.
+            val item = classifyLine(text, 0, text.length).takeIf { it.kind in LIST_ITEM_KINDS }
+            val length = item?.let { fenceLength(OPENING_FENCE, text.subSequence(it.markerEnd, text.length)) } ?: 0
+            FenceAdvance(0, length, nextInItem = length > 0)
+        }
+        closingLength < open.nextOpenLength -> open.copy(boundaryLength = 0)
+        // Its opening line is the item, not a fence line, so the closing one is not counted as one
+        // either: whatever pairs fence lines two by two (the code-block toggle, drawn blocks) skips it.
+        open.nextInItem -> NO_FENCE
+        else -> FenceAdvance(closingLength, 0)
     }
 }
 
@@ -271,7 +288,7 @@ private fun classifyLine(source: CharSequence, start: Int, end: Int): MarkdownLi
     val box = match?.groups?.get("box")?.value
     return when {
         match == null || markerEnd == null -> numberedLine(source, body)
-        markerEnd > end -> body
+        markerEnd > end || isThematicBreak(source.subSequence(start, end)) -> body
         hashes != null ->
             body.copy(kind = BlockKind.Heading, level = hashes.length, markerEnd = markerEnd)
         box != null ->
@@ -290,15 +307,18 @@ private fun indentOf(source: CharSequence, start: Int, end: Int): Int {
  * Every inline run, with conflicts settled by taking the patterns in [INLINE_PATTERNS] order and
  * rejecting anything that overlaps a run already accepted.
  *
- * That one rule covers what used to be a special case for italic inside bold, and it is what keeps
- * `` `**not bold**` `` literal. Overlap rather than containment, so a crossed pair like
- * `**a _b** c_` also yields one run instead of two that style the same characters twice.
+ * That one rule covers what used to be a special case for italic inside bold. Overlap rather than
+ * containment, so a crossed pair like `**a _b** c_` also yields one run instead of two that style
+ * the same characters twice. Code is the exception: once its spans are found, the later patterns
+ * search a copy with their insides blanked, which keeps `` `**not bold**` `` literal, and a run
+ * that holds a whole code span keeps both, as `` **a `b` c** `` does.
  */
 private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<InlineSpan> {
     val codeLines = lines.filter { it.kind == BlockKind.Code }
     val accepted = mutableListOf<InlineSpan>()
+    var searched = source
     INLINE_PATTERNS.forEach { (emphasis, find) ->
-        find(source).forEach { range ->
+        find(searched).forEach { range ->
             val span = InlineSpan(
                 start = range.first,
                 end = range.last + 1,
@@ -306,9 +326,13 @@ private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<I
                 emphasis = emphasis,
             )
             val insideFence = codeLines.any { span.start >= it.start && span.start <= it.end }
-            val overlaps = accepted.any { span.start < it.end && it.start < span.end }
+            val overlaps = accepted.any {
+                span.start < it.end && it.start < span.end &&
+                    !(it.emphasis == Emphasis.Code && span.start <= it.start && it.end <= span.end)
+            }
             if (!insideFence && !overlaps) accepted += span
         }
+        if (emphasis == Emphasis.Code && accepted.isNotEmpty()) searched = withCodeBlanked(source, accepted)
     }
     return accepted.sortedBy { it.start }
 }
