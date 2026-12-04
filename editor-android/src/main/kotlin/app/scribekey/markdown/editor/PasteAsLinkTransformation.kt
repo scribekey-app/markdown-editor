@@ -16,10 +16,10 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
  */
 internal object PasteAsLinkTransformation : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
-        if (changes.changeCount != 1) return
-        val replaced = changes.getOriginalRange(0)
         val selection = originalSelection
-        if (replaced.min != selection.min || replaced.max != selection.max) return
+        val replacesSelection = changes.changeCount == 1 &&
+            changes.getOriginalRange(0).let { it.min == selection.min && it.max == selection.max }
+        if (!replacesSelection) return
         val inserted = changes.getRange(0)
         val pasted = asCharSequence().subSequence(inserted.min, inserted.max).toString()
         val edit = pasteAsLink(originalText.toString(), selection.toSourceRange(), pasted) ?: return
