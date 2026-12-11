@@ -4,13 +4,17 @@
 package app.scribekey.markdown.editor
 
 import androidx.compose.runtime.Composable
+import app.scribekey.markdown.TextEdit
 
 /**
- * Draws the fences whose info string is [key] (matched without case).
+ * Draws the fences whose info string is [key] (matched without case), or with [FRONTMATTER_BLOCK] as
+ * its key, the text's frontmatter block.
  *
  * [read] runs outside composition: null or a throw shows the block as its source. [draw] draws the
  * value [widthDp] wide and returns whether it drew; until it does, the source is shown. [visible] is
- * false until the block has come on screen, so an adapter can wait to do expensive work.
+ * false until the block has come on screen, so an adapter can wait to do expensive work. A drawing
+ * never writes the text: it hands a change to [edit], in offsets into the body [read] was given, and
+ * the host applies it like any other edit. [edit] is null where the text is read-only.
  */
 internal interface BlockAdapter<T : Any> {
     val key: String
@@ -18,8 +22,15 @@ internal interface BlockAdapter<T : Any> {
     fun read(body: String): T?
 
     @Composable
-    fun draw(value: T, widthDp: Float, visible: Boolean): Boolean
+    fun draw(value: T, widthDp: Float, visible: Boolean, edit: ((TextEdit) -> Unit)?): Boolean
 }
+
+/**
+ * The key an adapter registers to draw the text's YAML frontmatter (ADR 0056 decision 8). No fence
+ * matches it: only the block the parser reports at the start of the text.
+ */
+internal const val FRONTMATTER_BLOCK = "frontmatter"
+
 
 /**
  * A drawn block in the field: the source it stands in for, end exclusive, and the height of the line

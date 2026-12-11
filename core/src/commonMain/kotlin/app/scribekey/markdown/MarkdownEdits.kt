@@ -121,7 +121,9 @@ fun toggleCodeBlock(source: String, selection: SourceRange): TextEdit {
             selection = SourceRange(fenced.first().start, fenced.first().start + inner.length),
         )
     }
-    return if (lines.first().kind == BlockKind.Code) {
+    // Inside frontmatter a fence would be YAML, never code, so there is nothing to wrap.
+    val inFrontmatter = lines.first().start < (document.frontmatter?.end ?: 0)
+    return if (lines.first().kind == BlockKind.Code || inFrontmatter) {
         TextEdit(
             start = selection.min,
             end = selection.min,

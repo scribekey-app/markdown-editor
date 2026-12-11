@@ -19,9 +19,10 @@ internal fun markdownPresentation(source: AnnotatedString): AnnotatedString = ma
     MarkdownColors(Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
 )
 
+/** [startsNote] is false for a piece of a note that does not start it, as `parseMarkdown` takes it. */
 @Composable
-internal fun markdownPresentationThemed(source: AnnotatedString): AnnotatedString {
-    return markdownPresentation(source, rememberMarkdownPreviewColors())
+internal fun markdownPresentationThemed(source: AnnotatedString, startsNote: Boolean = true): AnnotatedString {
+    return markdownPresentation(source, rememberMarkdownPreviewColors(), startsNote)
 }
 
 @Composable
@@ -40,10 +41,14 @@ internal fun rememberMarkdownPreviewColors(): MarkdownColors {
     }
 }
 
-internal fun markdownPresentation(source: AnnotatedString, colors: MarkdownColors): AnnotatedString {
-    val rewrites = markerRewrites(source, SourceRange(0), editing = false)
+internal fun markdownPresentation(
+    source: AnnotatedString,
+    colors: MarkdownColors,
+    startsNote: Boolean = true,
+): AnnotatedString {
+    val rewrites = markerRewrites(source, SourceRange(0), editing = false, startsNote = startsNote)
     val offsets = MarkerOffsets(rewrites)
-    val styles = drawnStyles(source.text, rewrites, colors)
+    val styles = drawnStyles(source.text, rewrites, colors, startsNote = startsNote)
     var text = source.text
     rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
     return buildAnnotatedString {

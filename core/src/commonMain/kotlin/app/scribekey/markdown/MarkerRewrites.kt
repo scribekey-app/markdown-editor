@@ -32,8 +32,10 @@ fun markerRewrites(
     editing: Boolean = true,
     /** What the platform draws in place of a region (a drawn ```mermaid fence); markers inside it go. */
     diagrams: List<MarkerRewrite> = emptyList(),
+    /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
+    startsNote: Boolean = true,
 ): List<MarkerRewrite> {
-    val markers = markdownMarkerRewrites(source, selection, editing)
+    val markers = markdownMarkerRewrites(source, selection, editing, startsNote)
     if (diagrams.isEmpty()) return markers
     val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
     return (outside + diagrams).sortedBy { it.start }
@@ -43,8 +45,9 @@ private fun markdownMarkerRewrites(
     source: CharSequence,
     selection: SourceRange,
     editing: Boolean,
+    startsNote: Boolean,
 ): List<MarkerRewrite> {
-    val document = parseMarkdown(source)
+    val document = parseMarkdown(source, startsNote)
     val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
     val blocks = document.lines.filterNot { it in editingLines && !staysDrawn(it, selection) }.mapNotNull { line ->
         val indent = source.subSequence(line.start, line.start + line.indent).toString()
@@ -90,9 +93,11 @@ fun taskToggleAtDrawnOffset(
     editing: Boolean = true,
     /** The diagrams the field drew, so offsets below one land where they were drawn. */
     diagrams: List<MarkerRewrite> = emptyList(),
+    /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
+    startsNote: Boolean = true,
 ): TextEdit? {
     var shift = 0
-    val taskRewrite = markerRewrites(source, selection, editing, diagrams).firstOrNull { rewrite ->
+    val taskRewrite = markerRewrites(source, selection, editing, diagrams, startsNote).firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {
@@ -104,7 +109,7 @@ fun taskToggleAtDrawnOffset(
         shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
         hit
     }
-    val line = taskRewrite?.let { parseMarkdown(source).lineAt(it.start) }
+    val line = taskRewrite?.let { parseMarkdown(source, startsNote).lineAt(it.start) }
     val box = line?.let { taskBoxIndex(source, it) }
     return if (line == null || box == null) {
         null

@@ -6,6 +6,7 @@ package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.TextEdit
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -30,26 +31,47 @@ internal sealed interface MarkdownPart {
 
     data class Markdown(override val start: Int, override val end: Int) : MarkdownPart
 
-    /** [key] is the fence's info string; [source] is the text between the fence lines, which is what gets drawn. */
-    data class Block(override val start: Int, override val end: Int, val key: String, val source: String) : MarkdownPart
+    /**
+     * [key] is the fence's info string, or [FRONTMATTER_BLOCK]; [source] is the text between the
+     * delimiter lines, which is what gets drawn, and starts at [bodyStart] in the whole text.
+     */
+    data class Block(
+        override val start: Int,
+        override val end: Int,
+        val key: String,
+        val source: String,
+        val bodyStart: Int,
+    ) : MarkdownPart
 }
 
 /**
  * [source] split at its closed fences whose info string is one of [keys] (matched without case),
  * read from the editor's own parser so a fence is found exactly where the editor finds one. An
- * unclosed fence, or one with no key here, stays Markdown.
+ * unclosed fence, or one with no key here, stays Markdown. With [FRONTMATTER_BLOCK] among [keys],
+ * the frontmatter block the parser reports is the first part; [startsNote] false says [source] is not
+ * a note's start, so it has none.
  */
-internal fun markdownParts(source: String, keys: Set<String>): List<MarkdownPart> {
-    val fences = parseMarkdown(source).lines.filter { it.kind == BlockKind.Code && it.level > 0 }
+internal fun markdownParts(source: String, keys: Set<String>, startsNote: Boolean = true): List<MarkdownPart> {
+    val document = parseMarkdown(source, startsNote)
+    val fences = document.lines.filter { it.kind == BlockKind.Code && it.level > 0 }
     val parts = mutableListOf<MarkdownPart>()
     var cursor = 0
+    val frontmatter = document.frontmatter
+    if (frontmatter != null && FRONTMATTER_BLOCK in keys) {
+        val body = source.substring(frontmatter.bodyStart, frontmatter.bodyEnd).removeSuffix("\n")
+        cursor = minOf(frontmatter.end + 1, source.length)
+        parts += MarkdownPart.Block(0, cursor, FRONTMATTER_BLOCK, body, frontmatter.bodyStart)
+    }
     fences.chunked(2).filter { it.size == 2 }.forEach { (open, close) ->
         val info = source.substring(open.start, open.end).trim().trimStart('`').trim()
-        if (keys.none { it.equals(info, ignoreCase = true) }) return@forEach
+        val keyed = !info.equals(FRONTMATTER_BLOCK, ignoreCase = true) &&
+            keys.any { it.equals(info, ignoreCase = true) }
+        if (!keyed) return@forEach
         val end = minOf(close.end + 1, source.length)
         if (open.start > cursor) parts += MarkdownPart.Markdown(cursor, open.start)
-        val body = source.substring(minOf(open.end + 1, close.start), close.start).removeSuffix("\n")
-        parts += MarkdownPart.Block(open.start, end, info, body)
+        val bodyStart = minOf(open.end + 1, close.start)
+        val body = source.substring(bodyStart, close.start).removeSuffix("\n")
+        parts += MarkdownPart.Block(open.start, end, info, body, bodyStart)
         cursor = end
     }
     if (cursor < source.length || parts.isEmpty()) parts += MarkdownPart.Markdown(cursor, source.length)
@@ -70,10 +92,14 @@ internal fun MarkdownWithBlocks(
     color: Color = Color.Unspecified,
     /** Applies a tick or a move to [source]. Null leaves the text read-only. */
     onEdit: ((TextEdit) -> Unit)? = null,
+    /** False when [source] is a piece of a note that does not start it, such as one speaker's block. */
+    startsNote: Boolean = true,
 ) {
-    val parts = remember(source, adapters) { markdownParts(source, adapters.mapTo(HashSet()) { it.key }) }
+    val parts = remember(source, adapters, startsNote) {
+        markdownParts(source, adapters.mapTo(HashSet()) { it.key }, startsNote)
+    }
     if (parts.none { it is MarkdownPart.Block }) {
-        ReaderPartText(source, 0, source, style, color, onEdit, editorStyle, modifier)
+        ReaderPartText(source, 0, source, startsNote, style, color, onEdit, editorStyle, modifier)
         return
     }
     BoxWithConstraints(modifier) {
@@ -81,16 +107,27 @@ internal fun MarkdownWithBlocks(
         Column {
             parts.forEach { part ->
                 val text = source.substring(part.start, part.end)
+                // Only the part at the note's start can hold frontmatter; text after a block never does.
+                val partStartsNote = startsNote && part.start == 0
                 val fallback: @Composable () -> Unit = {
-                    val shown = markdownPresentationThemed(AnnotatedString(text.removeSuffix("\n")))
+                    val shown = markdownPresentationThemed(AnnotatedString(text.removeSuffix("\n")), partStartsNote)
                     Text(shown, color = color, style = style)
                 }
                 when (part) {
-                    is MarkdownPart.Markdown ->
-                        ReaderPartText(source, part.start, text.removeSuffix("\n"), style, color, onEdit, editorStyle)
+                    is MarkdownPart.Markdown -> ReaderPartText(
+                        source,
+                        part.start,
+                        text.removeSuffix("\n"),
+                        partStartsNote,
+                        style,
+                        color,
+                        onEdit,
+                        editorStyle,
+                    )
                     is MarkdownPart.Block -> {
                         val adapter = adapters.first { it.key.equals(part.key, ignoreCase = true) }
-                        MarkdownBlock(adapter, part.source, width, fallback)
+                        val edit = onEdit?.let { apply -> { edit: TextEdit -> apply(edit.shiftedBy(part.bodyStart)) } }
+                        MarkdownBlock(adapter, part.source, width, edit, fallback)
                     }
                 }
             }
@@ -104,16 +141,25 @@ private fun <T : Any> MarkdownBlock(
     adapter: BlockAdapter<T>,
     body: String,
     widthDp: Float,
+    edit: ((TextEdit) -> Unit)?,
     fallback: @Composable () -> Unit,
 ) {
     var onScreen by remember(body) { mutableStateOf(false) }
     val value = remember(adapter, body) { readBlock(adapter, body) }
     val watch = Modifier.onGloballyPositioned { if (!onScreen) onScreen = it.boundsInWindow().height > 0f }
     Column(watch) {
-        val drawn = value != null && adapter.draw(value, widthDp, onScreen)
+        val drawn = value != null && adapter.draw(value, widthDp, onScreen, edit)
         if (!drawn) fallback()
     }
 }
+
+/** [this] in the whole text's offsets, for a block whose body starts at [bodyStart]. */
+private fun TextEdit.shiftedBy(bodyStart: Int): TextEdit = TextEdit(
+    start = start + bodyStart,
+    end = end + bodyStart,
+    replacement = replacement,
+    selection = SourceRange(selection.start + bodyStart, selection.end + bodyStart),
+)
 
 /** [adapter]'s reading of [body], or null when it has none: a block it cannot read shows its source. */
 private fun <T : Any> readBlock(adapter: BlockAdapter<T>, body: String): T? =

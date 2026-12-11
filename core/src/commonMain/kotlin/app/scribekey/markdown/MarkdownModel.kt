@@ -82,6 +82,8 @@ data class InlineSpan(
 data class MarkdownDocument(
     val lines: List<MarkdownLine>,
     val inline: List<InlineSpan>,
+    /** The text's YAML frontmatter block. Its lines are [BlockKind.Body] and hold no inline runs. */
+    val frontmatter: Frontmatter? = null,
 ) {
     /** The line containing [offset]. The source always has at least one line, so this never fails. */
     fun lineAt(offset: Int): MarkdownLine =
@@ -142,12 +144,19 @@ const val INDENT = "  "
 
 const val CODE_FENCE = "```"
 
-fun parseMarkdown(source: CharSequence): MarkdownDocument {
-    val last = lastParse
-    if (source is String && last != null && last.first == source) return last.second
-    val lines = parseLines(source)
-    val document = MarkdownDocument(lines = lines, inline = parseInline(source, lines))
-    if (source is String) lastParse = source to document
+/**
+ * [source] read as Markdown. [startsNote] says it is a note from its first character, so it may open
+ * with frontmatter; a piece cut from further into a note, such as the text after a drawn diagram,
+ * passes false, so a `---` line there stays what it is everywhere but a note's start.
+ */
+fun parseMarkdown(source: CharSequence, startsNote: Boolean = true): MarkdownDocument {
+    val last = lastParse?.takeIf { it.startsNote == startsNote && it.source == source }
+    if (source is String && last != null) return last.document
+    val frontmatter = if (startsNote) frontmatterOf(source) else null
+    val frontmatterEnd = frontmatter?.end ?: 0
+    val lines = parseLines(source, frontmatterEnd = frontmatterEnd)
+    val document = MarkdownDocument(lines, parseInline(source, lines, frontmatterEnd), frontmatter)
+    if (source is String) lastParse = LastParse(source, startsNote, document)
     return document
 }
 
@@ -156,7 +165,9 @@ fun parseMarkdown(source: CharSequence): MarkdownDocument {
  * three times (markers, styles, quiet newlines); compared by content, so it can never be stale.
  */
 @Volatile
-private var lastParse: Pair<String, MarkdownDocument>? = null
+private var lastParse: LastParse? = null
+
+private class LastParse(val source: String, val startsNote: Boolean, val document: MarkdownDocument)
 
 /**
  * Only the lines from [startOffset] to [endOffset], and the inline runs on them, with offsets into
@@ -172,13 +183,18 @@ fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): 
     val newline = source.indexOf('\n', endOffset.coerceIn(windowStart, source.length))
     val windowEnd = if (newline == -1) source.length else newline
     val window = source.subSequence(windowStart, windowEnd)
-    val lines = parseLines(window, openFenceBefore(source, windowStart))
-    val inline = parseInline(window, lines)
+    // Found from the start of the text, as the whole parse finds it: a character search for `---`
+    // lines, never a parse of the lines it skips.
+    val frontmatter = frontmatterOf(source)
+    val frontmatterEnd = (frontmatter?.end ?: 0) - windowStart
+    val lines = parseLines(window, openFenceBefore(source, windowStart, frontmatter?.end ?: 0), frontmatterEnd)
+    val inline = parseInline(window, lines, frontmatterEnd)
     return MarkdownDocument(
         lines = lines.map {
             it.copy(start = it.start + windowStart, end = it.end + windowStart, markerEnd = it.markerEnd + windowStart)
         },
         inline = inline.map { it.copy(start = it.start + windowStart, end = it.end + windowStart) },
+        frontmatter = frontmatter,
     )
 }
 
@@ -189,9 +205,9 @@ fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): 
  * Only a line holding three backticks can open or close a fence, so every other line is skipped
  * without being looked at.
  */
-private fun openFenceBefore(source: CharSequence, lineStart: Int): FenceAdvance {
+private fun openFenceBefore(source: CharSequence, lineStart: Int, from: Int): FenceAdvance {
     var open = NO_FENCE
-    var searchFrom = 0
+    var searchFrom = from
     while (searchFrom < lineStart) {
         val ticks = source.indexOf(CODE_FENCE, searchFrom)
         if (ticks == -1 || ticks >= lineStart) break
@@ -206,17 +222,23 @@ private fun openFenceBefore(source: CharSequence, lineStart: Int): FenceAdvance 
 
 // Fences are the one construct a line cannot be classified without its neighbours: the same
 // ordinary sentence is body text above the opening fence and code below it. [initialFence] is the
-// fence already open where [source] starts.
-private fun parseLines(source: CharSequence, initialFence: FenceAdvance = NO_FENCE): List<MarkdownLine> {
+// fence already open where [source] starts. A line starting before [frontmatterEnd] is frontmatter:
+// body text, which never opens a fence.
+private fun parseLines(
+    source: CharSequence,
+    initialFence: FenceAdvance = NO_FENCE,
+    frontmatterEnd: Int = 0,
+): List<MarkdownLine> {
     val lines = mutableListOf<MarkdownLine>()
     var lineStart = 0
     var open = initialFence
     while (true) {
         val newline = source.indexOf('\n', lineStart)
         val lineEnd = if (newline == -1) source.length else newline
-        val text = source.subSequence(lineStart, lineEnd)
-        val fence = advanceFence(text, open)
+        val inFrontmatter = lineStart < frontmatterEnd
+        val fence = if (inFrontmatter) open else advanceFence(source.subSequence(lineStart, lineEnd), open)
         lines += when {
+            inFrontmatter -> frontmatterLine(source, lineStart, lineEnd)
             fence.boundaryLength > 0 || open.nextOpenLength > 0 ->
                 codeLine(source, lineStart, lineEnd, fence.boundaryLength)
             else -> classifyLine(source, lineStart, lineEnd)
@@ -313,7 +335,7 @@ private fun indentOf(source: CharSequence, start: Int, end: Int): Int {
  * search a copy with their insides blanked, which keeps `` `**not bold**` `` literal, and a run
  * that holds a whole code span keeps both, as `` **a `b` c** `` does.
  */
-private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<InlineSpan> {
+private fun parseInline(source: CharSequence, lines: List<MarkdownLine>, frontmatterEnd: Int = 0): List<InlineSpan> {
     val codeLines = lines.filter { it.kind == BlockKind.Code }
     val accepted = mutableListOf<InlineSpan>()
     var searched = source
@@ -325,7 +347,8 @@ private fun parseInline(source: CharSequence, lines: List<MarkdownLine>): List<I
                 markerLength = emphasis.marker.length,
                 emphasis = emphasis,
             )
-            val insideFence = codeLines.any { span.start >= it.start && span.start <= it.end }
+            val insideFence = span.start < frontmatterEnd ||
+                codeLines.any { span.start >= it.start && span.start <= it.end }
             val overlaps = accepted.any {
                 span.start < it.end && it.start < span.end &&
                     !(it.emphasis == Emphasis.Code && span.start <= it.start && it.end <= span.end)

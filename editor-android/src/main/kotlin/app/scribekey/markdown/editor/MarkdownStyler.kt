@@ -245,8 +245,10 @@ internal fun markdownStyles(
     colors: MarkdownColors,
     bodySize: TextUnit = DefaultBodySize,
     bodyLineHeight: TextUnit = DefaultLineHeight,
+    /** False for a piece of a note that does not start it, as [parseMarkdown] takes it. */
+    startsNote: Boolean = true,
 ): List<MarkdownStyle> {
-    val document = parseMarkdown(source)
+    val document = parseMarkdown(source, startsNote)
     val styles = mutableListOf<MarkdownStyle>()
     paragraphRuns(document.lines).forEach { run ->
         styles += MarkdownStyle.Paragraph(
@@ -258,7 +260,9 @@ internal fun markdownStyles(
     document.lines.forEach { line -> styles += lineStyles(line, colors, bodySize) }
     document.inline.forEach { span -> styles += emphasisStyle(span, colors) }
     if (colors.tag.isSpecified) {
-        inlineHashtags(source).forEach { styles += MarkdownStyle.Span(SpanStyle(color = colors.tag), it.start, it.end) }
+        inlineHashtags(source, startsNote).forEach {
+            styles += MarkdownStyle.Span(SpanStyle(color = colors.tag), it.start, it.end)
+        }
     }
     styles += syntaxStyles(document, colors.syntax)
     return styles.filter { it.end > it.start && it.end <= source.length }
@@ -279,10 +283,12 @@ internal fun drawnStyles(
     colors: MarkdownColors,
     bodySize: TextUnit = DefaultBodySize,
     bodyLineHeight: TextUnit = DefaultLineHeight,
+    /** False for a piece of a note that does not start it, as [parseMarkdown] takes it. */
+    startsNote: Boolean = true,
 ): List<MarkdownStyle> {
     val offsets = MarkerOffsets(rewrites)
     val drawnLength = source.length + offsets.delta
-    return markdownStyles(source, colors, bodySize, bodyLineHeight)
+    return markdownStyles(source, colors, bodySize, bodyLineHeight, startsNote)
         .map { style ->
             val start = offsets.map(style.start)
             val end = offsets.map(style.end)

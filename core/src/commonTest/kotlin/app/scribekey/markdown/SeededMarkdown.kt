@@ -44,7 +44,19 @@ internal class MarkdownCase(val seed: Long) {
 
     private fun buildText(): String {
         val pieces = 1 + random.next(MAX_PIECES)
-        return buildString { repeat(pieces) { append(random.pick(FRAGMENTS)) } }
+        return buildString {
+            append(frontmatterPrefix())
+            repeat(pieces) { append(random.pick(FRAGMENTS)) }
+        }
+    }
+
+    /**
+     * One case in [FRONTMATTER_ONE_IN] opens with frontmatter (#2094). Drawn from a generator of its
+     * own, so the cases without it are the ones they were before frontmatter was added.
+     */
+    private fun frontmatterPrefix(): String {
+        val own = SeededRandom(seed xor FRONTMATTER_SALT)
+        return if (own.next(FRONTMATTER_ONE_IN) == 0) own.pick(FRONTMATTER) else ""
     }
 
     private fun randomSelection(): SourceRange {
@@ -57,6 +69,19 @@ internal class MarkdownCase(val seed: Long) {
         private const val MAX_PIECES = 24
         private const val COLLAPSED_ONE_IN = 3
         private const val EDITING_ONE_IN = 8
+        private const val FRONTMATTER_ONE_IN = 4
+        private const val FRONTMATTER_SALT = 0x2094L
+
+        // Readable properties, an empty block, a block whose lines would be Markdown anywhere else,
+        // and openings that are not frontmatter at all (no closing line, or text after it).
+        private val FRONTMATTER = listOf(
+            "---\ntitle: Plan\ntags:\n  - a\n---\n",
+            "---\ndone: true\nflow: [a, \"b\"]\n---\n",
+            "---\n---\n",
+            "---\n# not: heading\n- [ ] x\n**b**\n```\n---\n",
+            "---\na: b\n---",
+            "---\na: b\n",
+        )
 
         // Ordinary words, line breaks, every marker the parser knows, half-typed markers, tabs,
         // characters above U+FFFF (written as surrogate pairs) and right-to-left text.

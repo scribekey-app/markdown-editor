@@ -38,10 +38,11 @@ internal fun taskBoxReach(editing: Boolean, style: EditorStyle): Dp =
 /**
  * The tick for a box drawn at [drawnOffset] in one part of a Document, whose text is [partText] and
  * which starts at [partStart] in the whole source: the part's own edit, shifted into the source's
- * coordinates. Read-only presentation, so markers are drawn on every line.
+ * coordinates. Read-only presentation, so markers are drawn on every line. [startsNote] is false
+ * when the part is not the note's start, so it has no frontmatter.
  */
-internal fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int): TextEdit? =
-    taskToggleAtDrawnOffset(partText, SourceRange(0), drawnOffset, editing = false)
+internal fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int, startsNote: Boolean): TextEdit? =
+    taskToggleAtDrawnOffset(partText, SourceRange(0), drawnOffset, editing = false, startsNote = startsNote)
         ?.let { it.copy(start = it.start + partStart, end = it.end + partStart) }
 
 /**
@@ -53,31 +54,34 @@ internal fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int
 internal fun Modifier.readerTaskGestures(
     partText: String,
     partStart: Int,
+    startsNote: Boolean,
     layout: () -> TextLayoutResult?,
     onEdit: (TextEdit) -> Unit,
     drag: ListItemDrag,
     style: EditorStyle,
-): Modifier = pointerInput(partText, partStart, onEdit) {
+): Modifier = pointerInput(partText, partStart, startsNote, onEdit) {
     val reach = taskBoxReach(editing = false, style).toPx()
-    val rewrites = markerRewrites(partText, SourceRange(0), editing = false)
+    val rewrites = markerRewrites(partText, SourceRange(0), editing = false, startsNote = startsNote)
     val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, drawn) }
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         // The box is at the line's start, so a tap up to [reach] to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - reach).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
-                layout()?.getOffsetForPosition(point)?.let { readerTaskToggle(partText, partStart, it) }
+                layout()?.getOffsetForPosition(point)?.let { readerTaskToggle(partText, partStart, it, startsNote) }
             }
         }
         val edit = toggleAt(down.position)
-        val glyph = layout()?.let { listGlyphLineAt(partText, it.getOffsetForPosition(down.position))?.start }
+        val glyph = layout()?.let {
+            listGlyphLineAt(partText, it.getOffsetForPosition(down.position), startsNote = startsNote)?.start
+        }
         val item = glyph ?: edit?.let { it.start - partStart }
         // A down off a glyph belongs to selection.
         if (item == null) return@awaitEachGesture
         down.consume()
         // Only the glyph itself drags; a press within the reach beside it is a tap.
         val press = awaitGlyphPress(down, drag, draggable = glyph != null) { at ->
-            layout()?.let { dropLineAt(partText, item, it, toSource, at.y) }
+            layout()?.let { dropLineAt(partText, item, it, toSource, at.y, startsNote) }
         }
         when (press) {
             // Revalidated on release: the same box under the finger.
@@ -85,7 +89,7 @@ internal fun Modifier.readerTaskGestures(
                 press.up.consume()
                 onEdit(edit)
             }
-            is GlyphPress.Drop -> moveListItem(partText, SourceRange(0), item, press.by)
+            is GlyphPress.Drop -> moveListItem(partText, SourceRange(0), item, press.by, startsNote)
                 ?.let { onEdit(it.copy(start = it.start + partStart, end = it.end + partStart)) }
             null -> Unit
         }
@@ -94,13 +98,15 @@ internal fun Modifier.readerTaskGestures(
 
 /**
  * One Markdown part of a Document as presented. With [onEdit], a tap on a box ticks it and TalkBack
- * offers each item's Check and Move actions; without one it is plain text.
+ * offers each item's Check and Move actions; without one it is plain text. [startsNote] is true only
+ * for the part that starts the note, the one place frontmatter can be.
  */
 @Composable
 internal fun ReaderPartText(
     source: String,
     partStart: Int,
     partText: String,
+    startsNote: Boolean,
     style: TextStyle,
     color: Color,
     onEdit: ((TextEdit) -> Unit)?,
@@ -116,11 +122,11 @@ internal fun ReaderPartText(
             listItemActions(source, partStart, partStart + partText.length, TextRange.Zero, labels)
         }
         val drag = rememberListItemDrag(editorStyle)
-        Modifier.readerTaskGestures(partText, partStart, { layout }, onEdit, drag, editorStyle)
+        Modifier.readerTaskGestures(partText, partStart, startsNote, { layout }, onEdit, drag, editorStyle)
             .listItemActions(actions, onEdit)
     }
     Text(
-        markdownPresentationThemed(AnnotatedString(partText)),
+        markdownPresentationThemed(AnnotatedString(partText), startsNote),
         modifier.then(interactive),
         color = color,
         style = style,

@@ -29,13 +29,13 @@ const val MAX_TAG_LENGTH = 40
 private const val TAG_OPENERS = "(*~"
 
 /**
- * Every tag written inline: never in a code fence or a code span, never all digits, and never
+ * Every tag written inline: never in frontmatter, a code fence or a code span, never all digits, and never
  * longer than [MAX_TAG_LENGTH], which disqualifies it rather than truncating it.
  * A heading's `# ` has a space after the `#`, so it never matches.
  */
-fun inlineHashtags(source: CharSequence): List<InlineHashtag> {
+fun inlineHashtags(source: CharSequence, startsNote: Boolean = true): List<InlineHashtag> {
     if ('#' !in source) return emptyList()
-    val document = parseMarkdown(source)
+    val document = parseMarkdown(source, startsNote)
     val codeLines = document.lines.filter { it.kind == BlockKind.Code }
     val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
     return HASHTAG.findAll(source).mapNotNull { match ->
@@ -46,6 +46,7 @@ fun inlineHashtags(source: CharSequence): List<InlineHashtag> {
         val accepted = (opening == 0 || PhoneUnicode.isWhitespace(source[opening - 1])) &&
             tag.length <= MAX_TAG_LENGTH &&
             !tag.all { PhoneUnicode.isDecimalDigit(it.code) } &&
+            start >= (document.frontmatter?.end ?: 0) &&
             codeLines.none { start >= it.start && start <= it.end } &&
             codeSpans.none { start >= it.start && start < it.end }
         if (accepted) InlineHashtag(start, start + 1 + tag.length, tag) else null

@@ -15,8 +15,8 @@ import app.scribekey.enhancement.PhoneUnicode
  * Null when [by] is 0, when the line at [at] is not a list item, or when the move would run past
  * either end of the run. The selection follows the text it was on, the moved item included.
  */
-fun moveListItem(source: String, selection: SourceRange, at: Int, by: Int): TextEdit? {
-    val list = ListLines(source, parseMarkdown(source).lines)
+fun moveListItem(source: String, selection: SourceRange, at: Int, by: Int, startsNote: Boolean = true): TextEdit? {
+    val list = ListLines(source, parseMarkdown(source, startsNote).lines)
     val item = list.indexAt(at.coerceIn(0, source.length)).takeIf { by != 0 && list.isItem(it) }
         ?: return null
     val siblings = list.siblingsOf(item)
@@ -35,8 +35,8 @@ data class ListItemDrop(val by: Int, val start: Int, val end: Int)
  * A drop of the item whose first line holds [at] on the line holding [target]. A sibling's child
  * counts as that sibling. Null on the item's own block, outside its run, or on another parent's child.
  */
-fun listItemDrop(source: String, at: Int, target: Int): ListItemDrop? {
-    val list = ListLines(source, parseMarkdown(source).lines)
+fun listItemDrop(source: String, at: Int, target: Int, startsNote: Boolean = true): ListItemDrop? {
+    val list = ListLines(source, parseMarkdown(source, startsNote).lines)
     val item = list.indexAt(at.coerceIn(0, source.length)).takeIf { list.isItem(it) } ?: return null
     val line = list.indexAt(target.coerceIn(0, source.length))
     val siblings = list.siblingsOf(item)
@@ -52,8 +52,8 @@ fun isListItemLine(source: String, line: MarkdownLine): Boolean = ListLines(sour
  * The numbered item whose `1.` or `1)` holds source offset [at], up to just past its delimiter,
  * where a tap on the delimiter's right half lands. Null anywhere else.
  */
-fun listNumberLineAt(source: String, at: Int): MarkdownLine? {
-    val list = ListLines(source, parseMarkdown(source).lines)
+fun listNumberLineAt(source: String, at: Int, startsNote: Boolean = true): MarkdownLine? {
+    val list = ListLines(source, parseMarkdown(source, startsNote).lines)
     val index = list.indexAt(at.coerceIn(0, source.length))
     val number = list.numberAt(index) ?: return null
     return list.lines[index].takeIf { at in it.start..number.last + 1 }

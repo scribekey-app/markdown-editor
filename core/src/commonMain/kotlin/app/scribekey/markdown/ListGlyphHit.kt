@@ -13,16 +13,19 @@ fun listGlyphLineAt(
     selection: SourceRange = SourceRange(0),
     /** What the platform draws in place of a region, as [markerRewrites] takes it. */
     diagrams: List<MarkerRewrite> = emptyList(),
+    /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
+    startsNote: Boolean = true,
 ): MarkdownLine? {
-    val rewrites = markerRewrites(source, selection, editing, diagrams)
+    val rewrites = markerRewrites(source, selection, editing, diagrams, startsNote)
     var shift = 0
     val hit = rewrites.firstOrNull { rewrite ->
         val drawnEnd = rewrite.start + shift + rewrite.replacement.length
         val glyph = GLYPHS.firstOrNull { rewrite.replacement.endsWith(it) }
         shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
         glyph != null && drawnOffset in (drawnEnd - glyph.length) until drawnEnd
-    } ?: return listNumberLineAt(source, sourceOffsetAtDrawn(rewrites, drawnOffset))
-    return parseMarkdown(source).lineAt(hit.start).takeIf { it.kind == BlockKind.Bullet || it.kind == BlockKind.Task }
+    } ?: return listNumberLineAt(source, sourceOffsetAtDrawn(rewrites, drawnOffset), startsNote)
+    return parseMarkdown(source, startsNote).lineAt(hit.start)
+        .takeIf { it.kind == BlockKind.Bullet || it.kind == BlockKind.Task }
 }
 
 /**

@@ -163,9 +163,11 @@ internal fun dropLineAt(
     layout: TextLayoutResult,
     toSource: (Int) -> Int,
     y: Float,
+    /** False for a piece of a note that does not start it, as `parseMarkdown` takes it. */
+    startsNote: Boolean = true,
 ): DropLine? {
     val line = layout.getLineForVerticalPosition(y)
-    val drop = listItemDrop(source, item, toSource(layout.getLineStart(line))) ?: return null
+    val drop = listItemDrop(source, item, toSource(layout.getLineStart(line)), startsNote) ?: return null
     var edge = line
     val up = drop.by < 0
     if (up) {

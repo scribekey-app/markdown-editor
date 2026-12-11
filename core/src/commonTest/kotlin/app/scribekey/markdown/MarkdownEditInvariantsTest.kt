@@ -294,6 +294,7 @@ class MarkdownEditInvariantsTest {
             }
         }
         assertTrue(split >= MIN_REACH, "only $split selections split a pair")
+        assertTrue(count { frontmatterOf(it) != null } >= MIN_REACH, "too few texts open with frontmatter")
         // Pinned: another platform that draws a different case from a seed fails here, not in an invariant.
         assertEquals(PINNED_SEED_7, MarkdownCase(7).text.let(MarkdownCase::show))
     }
@@ -375,6 +376,12 @@ class MarkdownEditInvariantsTest {
         emphasis == Emphasis.Code && (text.getOrNull(first.start - 1) == '`' || text.getOrNull(first.end) == '`')
 
     private fun diagramsFor(case: MarkdownCase): List<MarkerRewrite> {
+        // Drawn as properties, the whole frontmatter block is one slot, its newline included, as the
+        // field's slot is (markdownParts in :app).
+        val frontmatter = frontmatterOf(case.text)
+        if (frontmatter != null && case.seed % DIAGRAM_ONE_IN == 0L) {
+            return listOf(MarkerRewrite(0, minOf(frontmatter.end + 1, case.text.length), "\u25C7"))
+        }
         val line = parseMarkdown(case.text).lines.firstOrNull { it.end > it.start && it.start >= case.window.min }
         return if (case.seed % DIAGRAM_ONE_IN != 0L || line == null) {
             emptyList()
