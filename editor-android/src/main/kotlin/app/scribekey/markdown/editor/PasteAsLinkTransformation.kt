@@ -14,7 +14,7 @@ import androidx.compose.foundation.text.input.TextFieldBuffer
  * A keystroke over a selection replaces it with one character, which is never a web address, so
  * typing an address by hand stays plain text.
  */
-internal object PasteAsLinkTransformation : InputTransformation {
+object PasteAsLinkTransformation : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         val selection = originalSelection
         val replacesSelection = changes.changeCount == 1 &&

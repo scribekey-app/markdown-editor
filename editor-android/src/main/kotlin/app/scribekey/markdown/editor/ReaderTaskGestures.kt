@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /** While reading, a tap on an item's first letters ticks its box; while editing it places the cursor. */
-internal fun taskBoxReach(editing: Boolean, style: EditorStyle): Dp =
+fun taskBoxReach(editing: Boolean, style: EditorStyle): Dp =
     if (editing) Dp.Hairline else style.taskBoxReachDp.dp
 
 /**
@@ -41,7 +41,7 @@ internal fun taskBoxReach(editing: Boolean, style: EditorStyle): Dp =
  * coordinates. Read-only presentation, so markers are drawn on every line. [startsNote] is false
  * when the part is not the note's start, so it has no frontmatter.
  */
-internal fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int, startsNote: Boolean): TextEdit? =
+fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int, startsNote: Boolean): TextEdit? =
     taskToggleAtDrawnOffset(partText, SourceRange(0), drawnOffset, editing = false, startsNote = startsNote)
         ?.let { it.copy(start = it.start + partStart, end = it.end + partStart) }
 

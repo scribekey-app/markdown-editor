@@ -10,14 +10,14 @@ import androidx.compose.runtime.snapshotFlow
 import app.scribekey.markdown.SourceRange
 
 /** The field's text, its selection, whether the IME is still composing, and whether it has focus. */
-internal data class EditorInput(
+data class EditorInput(
     val text: String,
     val selection: SourceRange,
     val composing: Boolean,
     val focused: Boolean,
 )
 
-internal fun interface EditorInputObserver {
+fun interface EditorInputObserver {
     suspend fun onInput(input: EditorInput)
 }
 
@@ -26,7 +26,7 @@ internal fun interface EditorInputObserver {
  * read with the text, so focus leaving is a change of its own.
  */
 @Composable
-internal fun ObserveEditorInput(
+fun ObserveEditorInput(
     key: Any,
     state: TextFieldState,
     focused: () -> Boolean,

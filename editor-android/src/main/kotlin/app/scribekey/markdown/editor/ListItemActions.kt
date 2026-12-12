@@ -17,10 +17,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 
 /** One action a node offers: what TalkBack reads, and the one edit it applies. */
-internal data class ListItemAction(val label: String, val edit: TextEdit)
+data class ListItemAction(val label: String, val edit: TextEdit)
 
 /** The action labels, injected so the builders stay pure. Named ones take the item's text. */
-internal class ListItemLabels(
+class ListItemLabels(
     val check: (String) -> String,
     val uncheck: (String) -> String,
     val moveUp: (String) -> String,
@@ -37,7 +37,7 @@ internal class ListItemLabels(
  * Move up and Move down where the item can go that way. Edits are in [source]'s own coordinates.
  * A line with no text of its own is left out, since its label would name nothing.
  */
-internal fun listItemActions(
+fun listItemActions(
     source: String,
     start: Int,
     end: Int,
@@ -62,7 +62,7 @@ internal fun listItemActions(
     }
 
 /** A field's actions: the [caret]'s item, or else every item in the text. */
-internal fun fieldItemActions(
+fun fieldItemActions(
     source: CharSequence,
     selection: TextRange,
     caret: Boolean,
@@ -74,7 +74,7 @@ internal fun fieldItemActions(
 }
 
 /** The caret's item: the tick for a task, then Move up and Move down where it can go that way. */
-internal fun caretItemActions(
+fun caretItemActions(
     source: CharSequence,
     selection: TextRange,
     labels: ListItemLabels,
@@ -96,7 +96,7 @@ internal fun caretItemActions(
 }
 
 /** [actions] as TalkBack's, each applying its edit through [onEdit]. */
-internal fun List<ListItemAction>.toCustomActions(onEdit: (TextEdit) -> Unit): List<CustomAccessibilityAction> =
+fun List<ListItemAction>.toCustomActions(onEdit: (TextEdit) -> Unit): List<CustomAccessibilityAction> =
     map { action ->
         CustomAccessibilityAction(action.label) {
             onEdit(action.edit)
@@ -105,7 +105,7 @@ internal fun List<ListItemAction>.toCustomActions(onEdit: (TextEdit) -> Unit): L
     }
 
 /** The node's one custom-action list. Never stack a second on a node that sets its own. */
-internal fun Modifier.listItemActions(actions: List<ListItemAction>, onEdit: (TextEdit) -> Unit): Modifier =
+fun Modifier.listItemActions(actions: List<ListItemAction>, onEdit: (TextEdit) -> Unit): Modifier =
     if (actions.isEmpty()) this else semantics { customActions = actions.toCustomActions(onEdit) }
 
 /**

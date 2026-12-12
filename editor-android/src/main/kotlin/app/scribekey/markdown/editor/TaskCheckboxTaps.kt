@@ -27,7 +27,7 @@ import androidx.compose.ui.text.TextLayoutResult
  * tap on a box ticks it, a tap on a bullet places the caret as the field would have, and a long
  * press drags the item. [drag] also says how far past a box a tap still ticks it.
  */
-internal fun Modifier.taskCheckboxTaps(
+fun Modifier.taskCheckboxTaps(
     textState: TextFieldState,
     layoutResult: () -> TextLayoutResult?,
     onFormat: (TextEdit) -> Unit,
@@ -92,5 +92,5 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
     if (item.kind == BlockKind.Bullet || tapped == null) item.markerEnd else toSource(tapped)
 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
-internal fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
+fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }

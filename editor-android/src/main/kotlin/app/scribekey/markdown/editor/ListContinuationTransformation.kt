@@ -23,7 +23,7 @@ import androidx.compose.ui.text.TextRange
  * several lines, a replaced selection, an IME composition — because outside that case there is no
  * single "the line the user pressed enter on" to read.
  */
-internal object ListContinuationTransformation : InputTransformation {
+object ListContinuationTransformation : InputTransformation {
     override fun TextFieldBuffer.transformInput() {
         val edit = newlineCaret()?.let { listContinuation(originalText, it) }
             ?: deletedCharacter()?.let { listMarkerBackspace(originalText, it.toSourceRange()) }

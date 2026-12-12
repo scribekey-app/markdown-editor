@@ -17,7 +17,7 @@ import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
 
 /** One quote line as drawn: from [start] to [end], with a bar in the space at each of [levels]. */
-internal data class DrawnQuote(val start: Int, val end: Int, val levels: List<Int>)
+data class DrawnQuote(val start: Int, val end: Int, val levels: List<Int>)
 
 /**
  * The quote lines [source] draws, in the drawn text's offsets: [drawn] maps a source offset there.
@@ -26,7 +26,7 @@ internal data class DrawnQuote(val start: Int, val end: Int, val levels: List<In
  * whose `>` markers show as typed, gets no bar. A drawn quote moves no offset, so [drawn] may be a
  * mapping made without quotes.
  */
-internal fun drawnQuotes(
+fun drawnQuotes(
     source: CharSequence,
     selection: SourceRange,
     editing: Boolean,
@@ -42,7 +42,7 @@ internal fun drawnQuotes(
     }
 
 /** A read-only piece's quote lines, where nothing is being edited: none when [style] draws no quotes. */
-internal fun readerQuotes(partText: String, startsNote: Boolean, style: EditorStyle): List<DrawnQuote> {
+fun readerQuotes(partText: String, startsNote: Boolean, style: EditorStyle): List<DrawnQuote> {
     if (style.quote == null) return emptyList()
     val offsets = MarkerOffsets(markerRewrites(partText, SourceRange(0), editing = false, startsNote = startsNote))
     return drawnQuotes(partText, SourceRange(0), editing = false, offsets::map, startsNote)
@@ -53,7 +53,7 @@ internal fun readerQuotes(partText: String, startsNote: Boolean, style: EditorSt
  * Behind the text, at the space's leading edge, so the text starts the rest of the space after it.
  * Consecutive quote lines' bars meet, so a quote reads as one rule down its side.
  */
-internal fun Modifier.quoteBars(
+fun Modifier.quoteBars(
     style: EditorStyle,
     layout: () -> TextLayoutResult?,
     quotes: () -> List<DrawnQuote>,

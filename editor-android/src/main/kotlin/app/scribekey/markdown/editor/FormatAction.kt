@@ -17,7 +17,7 @@ import androidx.compose.ui.text.TextRange
  * opens in. Adding one is a value here plus a branch in [directEdit] and [isActive], and an icon in
  * the toolbar's mapping; the row itself has no list of controls to keep in step.
  */
-internal enum class FormatAction(val label: String) {
+enum class FormatAction(val label: String) {
     Heading("Heading"),
     Bold("Bold"),
     Italic("Italic"),
@@ -41,7 +41,7 @@ internal enum class FormatAction(val label: String) {
  * the text and the cursor alone. Null rather than a thrown branch: the row has to know which two
  * open something anyway, and this is where that fact lives.
  */
-internal fun FormatAction.directEdit(source: String, selection: TextRange): TextEdit? = when (this) {
+fun FormatAction.directEdit(source: String, selection: TextRange): TextEdit? = when (this) {
     FormatAction.Heading, FormatAction.Link -> null
     FormatAction.Bold -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Bold)
     FormatAction.Italic -> toggleEmphasis(source, selection.toSourceRange(), Emphasis.Italic)
@@ -63,7 +63,7 @@ internal fun FormatAction.directEdit(source: String, selection: TextRange): Text
  * Indent, outdent and link are never on: they do a thing rather than describe a state, so a lit
  * segment would be claiming the text is "indented" the way it claims text is bold.
  */
-internal fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this) {
+fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this) {
     FormatAction.Heading -> active.headingLevel != null
     FormatAction.Bold -> Emphasis.Bold in active.emphasis
     FormatAction.Italic -> Emphasis.Italic in active.emphasis
@@ -79,18 +79,18 @@ internal fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this)
 }
 
 /** One control's place in the row: where it sits, and whether it is there at all. */
-internal data class ToolbarItem(val action: FormatAction, val visible: Boolean)
+data class ToolbarItem(val action: FormatAction, val visible: Boolean)
 
 /**
  * [items] without Quote unless [quotes]: the Quotes toggle's gate on the row (#2090). A row
  * rearranged while it is off is stored without Quote, which comes back at the row's end once the
  * toggle is on, as a control new to the build does ([decodeToolbar]).
  */
-internal fun offeredToolbar(items: List<ToolbarItem>, quotes: Boolean): List<ToolbarItem> =
+fun offeredToolbar(items: List<ToolbarItem>, quotes: Boolean): List<ToolbarItem> =
     if (quotes) items else items.filterNot { it.action == FormatAction.Quote }
 
 /** Every control, in declaration order, all shown. What a device that has never been told otherwise gets. */
-internal val DefaultToolbar: List<ToolbarItem> = FormatAction.entries.map { ToolbarItem(it, visible = true) }
+val DefaultToolbar: List<ToolbarItem> = FormatAction.entries.map { ToolbarItem(it, visible = true) }
 
 private const val HIDDEN_PREFIX = "-"
 
@@ -102,11 +102,11 @@ private const val HIDDEN_PREFIX = "-"
  * with never having customised anything. A control added in a later version is not in the string at
  * all and [decodeToolbar] appends it, visible, at the end.
  */
-internal fun encodeToolbar(items: List<ToolbarItem>): String = items.joinToString(",") {
+fun encodeToolbar(items: List<ToolbarItem>): String = items.joinToString(",") {
     if (it.visible) it.action.name else HIDDEN_PREFIX + it.action.name
 }
 
-internal fun decodeToolbar(stored: String?): List<ToolbarItem> {
+fun decodeToolbar(stored: String?): List<ToolbarItem> {
     if (stored.isNullOrBlank()) return DefaultToolbar
     val parsed = stored.split(",").mapNotNull { entry ->
         val hidden = entry.startsWith(HIDDEN_PREFIX)
@@ -120,14 +120,14 @@ internal fun decodeToolbar(stored: String?): List<ToolbarItem> {
 }
 
 /** [items] with the one at [index] swapped with its neighbour, or unchanged at either end. */
-internal fun moved(items: List<ToolbarItem>, index: Int, up: Boolean): List<ToolbarItem> {
+fun moved(items: List<ToolbarItem>, index: Int, up: Boolean): List<ToolbarItem> {
     val target = if (up) index - 1 else index + 1
     if (index !in items.indices || target !in items.indices) return items
     return items.toMutableList().apply { add(target, removeAt(index)) }
 }
 
 /** [items] with the one at [index] shown or hidden. */
-internal fun toggledVisibility(items: List<ToolbarItem>, index: Int): List<ToolbarItem> =
+fun toggledVisibility(items: List<ToolbarItem>, index: Int): List<ToolbarItem> =
     items.mapIndexed { position, item ->
         if (position == index) item.copy(visible = !item.visible) else item
     }

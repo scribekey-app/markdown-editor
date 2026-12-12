@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalDensity
 
 /** One style to apply, kept separate from the buffer so the mapping can be tested without one. */
-internal sealed interface MarkdownStyle {
+sealed interface MarkdownStyle {
     val start: Int
     val end: Int
 
@@ -50,7 +50,7 @@ internal sealed interface MarkdownStyle {
  * A heading is the app's own colour rather than body text at a larger size: the transcript is a
  * wall of one weight and one colour, and size alone is a weak signal halfway down a long note.
  */
-internal data class MarkdownColors(
+data class MarkdownColors(
     val syntax: Color,
     val heading: Color,
     val highlight: Color,
@@ -106,7 +106,7 @@ private val HEADING_SCALE = listOf(H1_SCALE, H2_SCALE, H3_SCALE, H4_SCALE, H5_SC
  * and no log — the screenshot baselines are what would catch that, which is why one of them carries
  * a heading, a list and a bold run.
  */
-internal class MarkdownOutputTransformation(
+class MarkdownOutputTransformation(
     private val colors: MarkdownColors,
     private val bodySize: TextUnit = DefaultBodySize,
     private val bodyLineHeight: TextUnit = DefaultLineHeight,
@@ -217,7 +217,7 @@ private const val DEFAULT_MARK_HEIGHT_EM = 5f
 private val MOMENT_SLOT_STYLE = SpanStyle(fontSize = 1.sp)
 
 @Composable
-internal fun rememberMarkdownTransformation(
+fun rememberMarkdownTransformation(
     style: EditorStyle,
     trailingBlankLines: Int = 0,
     marks: InlineMarkLayer? = null,
@@ -252,7 +252,7 @@ internal fun rememberMarkdownTransformation(
  *
  * Offsets are the source's own. [drawnStyles] is what a caller that hides markers wants.
  */
-internal fun markdownStyles(
+fun markdownStyles(
     source: CharSequence,
     colors: MarkdownColors,
     bodySize: TextUnit = DefaultBodySize,
@@ -289,7 +289,7 @@ internal fun markdownStyles(
  * character next to it. Ranges are re-checked against the drawn length rather than the source's,
  * because `addStyle` ends in `requireValidStyleRange` and one offset past the end throws.
  */
-internal fun drawnStyles(
+fun drawnStyles(
     source: CharSequence,
     rewrites: List<MarkerRewrite>,
     colors: MarkdownColors,

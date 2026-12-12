@@ -38,7 +38,7 @@ import androidx.compose.ui.unit.dp
  * places the caret as the field's own tap would have; [reach] is how far past a box a tap ticks it.
  */
 @Stable
-internal class ListItemDrag {
+class ListItemDrag {
     /** The insertion line's y in the surface's text layout, or null when there is nothing to show. */
     var lineY by mutableStateOf<Float?>(null)
     internal var color: Color = Color.Unspecified
@@ -61,7 +61,7 @@ internal class ListItemDrag {
 }
 
 @Composable
-internal fun rememberListItemDrag(
+fun rememberListItemDrag(
     style: EditorStyle,
     focus: FocusRequester? = null,
     editable: Boolean = false,

@@ -14,14 +14,14 @@ import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
-internal fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
+fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
     source,
     MarkdownColors(Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified),
 )
 
 /** [startsNote] is false for a piece of a note that does not start it, as `parseMarkdown` takes it. */
 @Composable
-internal fun markdownPresentationThemed(
+fun markdownPresentationThemed(
     source: AnnotatedString,
     startsNote: Boolean = true,
     /** A quote's bars; unspecified leaves a `>` line as typed. */
@@ -32,7 +32,7 @@ internal fun markdownPresentationThemed(
 }
 
 @Composable
-internal fun rememberMarkdownPreviewColors(): MarkdownColors {
+fun rememberMarkdownPreviewColors(): MarkdownColors {
     val scheme = MaterialTheme.colorScheme
     return remember(scheme) {
         MarkdownColors(
@@ -47,7 +47,7 @@ internal fun rememberMarkdownPreviewColors(): MarkdownColors {
     }
 }
 
-internal fun markdownPresentation(
+fun markdownPresentation(
     source: AnnotatedString,
     colors: MarkdownColors,
     startsNote: Boolean = true,

@@ -18,7 +18,7 @@ internal val DefaultLineHeight: TextUnit get() = DEFAULT_LINE_HEIGHT_SP.sp
  * The field's colours (ARGB), the reader's touch sizes (dp), the body size (sp), and what TalkBack
  * reads for a list item's actions.
  */
-internal data class EditorStyle(
+data class EditorStyle(
     /** A marker still drawn, on the line being edited. */
     val syntax: Int,
     val heading: Int,

@@ -11,7 +11,7 @@ import app.scribekey.markdown.SourceRange
  * takes a line of its own, as tall as the host says. [glyph] is the slot's text, which is drawn
  * and never stored; [key] names the mark when the host is asked its height.
  */
-internal interface InlineMark {
+interface InlineMark {
     val offset: Int
     val inline: Boolean
     val key: Long
@@ -19,7 +19,7 @@ internal interface InlineMark {
 }
 
 /** What the host marks in one text: ranges it highlights, and marks it draws. */
-internal data class InlineMarks(val highlights: List<SourceRange>, val marks: List<InlineMark>) {
+data class InlineMarks(val highlights: List<SourceRange>, val marks: List<InlineMark>) {
     companion object {
         val None = InlineMarks(emptyList(), emptyList())
     }
@@ -30,7 +30,7 @@ internal data class InlineMarks(val highlights: List<SourceRange>, val marks: Li
  * edits; [heightEm] is a line mark's height in ems of the body size; [widthDp] is what an inline
  * mark reserves; [highlight] and [onHighlight] (ARGB) fill and ink a highlighted range.
  */
-internal class InlineMarkLayer(
+class InlineMarkLayer(
     val place: (String) -> InlineMarks,
     val heightEm: (Long) -> Float,
     val widthDp: Float,
@@ -39,7 +39,7 @@ internal class InlineMarkLayer(
 )
 
 /** Each mark's slot, at the offset it is inserted at in the rewritten text, in order. */
-internal fun <M : InlineMark> markInserts(marks: List<M>, offsets: MarkerOffsets): List<Pair<Int, M>> =
+fun <M : InlineMark> markInserts(marks: List<M>, offsets: MarkerOffsets): List<Pair<Int, M>> =
     marks.map { offsets.map(it.offset) to it }.sortedBy { it.first }
 
 /**
@@ -47,11 +47,11 @@ internal fun <M : InlineMark> markInserts(marks: List<M>, offsets: MarkerOffsets
  * when [atOffset] says so: a style starting there takes the slot in, but the character stored there
  * is drawn after it.
  */
-internal fun List<Pair<Int, InlineMark>>.insertedBefore(offset: Int, atOffset: Boolean = false): Int =
+fun List<Pair<Int, InlineMark>>.insertedBefore(offset: Int, atOffset: Boolean = false): Int =
     sumOf { (at, mark) -> if (at < offset || atOffset && at == offset) mark.glyph.length else 0 }
 
 /** Where each slot starts once every slot before it is in: its first character in the drawn text. */
-internal fun <M : InlineMark> markSlotStarts(inserts: List<Pair<Int, M>>): List<Pair<Int, M>> {
+fun <M : InlineMark> markSlotStarts(inserts: List<Pair<Int, M>>): List<Pair<Int, M>> {
     var shift = 0
     return inserts.map { (at, mark) -> (at + shift to mark).also { shift += mark.glyph.length } }
 }

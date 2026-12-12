@@ -24,7 +24,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 
 /** A stretch of the source: Markdown as presented today, or one closed fence an adapter draws. */
-internal sealed interface MarkdownPart {
+sealed interface MarkdownPart {
     /** Source offsets, end exclusive; the parts cover the whole source in order. */
     val start: Int
     val end: Int
@@ -51,7 +51,7 @@ internal sealed interface MarkdownPart {
  * the frontmatter block the parser reports is the first part; [startsNote] false says [source] is not
  * a note's start, so it has none.
  */
-internal fun markdownParts(source: String, keys: Set<String>, startsNote: Boolean = true): List<MarkdownPart> {
+fun markdownParts(source: String, keys: Set<String>, startsNote: Boolean = true): List<MarkdownPart> {
     val document = parseMarkdown(source, startsNote)
     val fences = document.lines.filter { it.kind == BlockKind.Code && it.level > 0 }
     val parts = mutableListOf<MarkdownPart>()
@@ -83,7 +83,7 @@ internal fun markdownParts(source: String, keys: Set<String>, startsNote: Boolea
  * by it once it is on screen. Until then, and whenever it cannot be drawn, the fence shows as text.
  */
 @Composable
-internal fun MarkdownWithBlocks(
+fun MarkdownWithBlocks(
     source: String,
     style: TextStyle,
     adapters: List<BlockAdapter<*>>,
