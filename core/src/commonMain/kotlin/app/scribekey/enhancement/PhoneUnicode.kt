@@ -67,18 +67,29 @@ object PhoneUnicode {
     fun sentenceBreak(cp: Int): Int = SENTENCE_BREAKS.delta(cp)
 
     /** [cp]'s full case fold, ICU's default (not Turkic): one code point, or several (ß is ss). */
-    fun caseFold(cp: Int): IntArray = MULTI_FOLDS[cp] ?: intArrayOf(cp + SINGLE_FOLDS.delta(cp))
+    fun caseFold(cp: Int): IntArray = MULTI_FOLDS[cp] ?: intArrayOf(singleFold(cp))
+
+    /** The first code point of [cp]'s full case fold, without building the fold: what a matcher indexes by. */
+    fun firstFold(cp: Int): Int = MULTI_FOLDS[cp]?.first() ?: singleFold(cp)
 
     /** [text]'s full case fold, code point by code point. */
     fun caseFold(text: String): IntArray {
-        val out = mutableListOf<Int>()
+        // A fold is at most three code points, so a buffer of three per UTF-16 unit always holds it.
+        val out = IntArray(text.length * MAX_FOLD_LENGTH)
+        var size = 0
         var at = 0
         while (at < text.length) {
             val cp = codePointAt(text, at)
-            caseFold(cp).forEach { out += it }
+            val multi = MULTI_FOLDS[cp]
+            if (multi == null) {
+                out[size++] = singleFold(cp)
+            } else {
+                multi.copyInto(out, size)
+                size += multi.size
+            }
             at += charCount(cp)
         }
-        return out.toIntArray()
+        return out.copyOf(size)
     }
 
     /**
@@ -89,15 +100,25 @@ object PhoneUnicode {
     fun foldedMatchEnd(text: String, start: Int, folded: IntArray): Int {
         var at = start
         var matched = 0
-        while (matched < folded.size && at < text.length) {
+        while (matched >= 0 && matched < folded.size && at < text.length) {
             val cp = codePointAt(text, at)
             at += charCount(cp)
-            for (unit in caseFold(cp)) {
-                if (matched == folded.size || unit != folded[matched]) return -1
-                matched++
-            }
+            matched = matchedPast(cp, folded, matched)
         }
         return if (matched == folded.size) at else -1
+    }
+
+    private fun singleFold(cp: Int): Int = cp + SINGLE_FOLDS.delta(cp)
+
+    /**
+     * How much of [folded] matches once [cp]'s fold is read on from [from], or -1 where it differs or runs past.
+     * Most code points fold to one, which is compared without building an array for it.
+     */
+    private fun matchedPast(cp: Int, folded: IntArray, from: Int): Int {
+        val multi = MULTI_FOLDS[cp]
+        if (multi == null) return if (singleFold(cp) == folded[from]) from + 1 else -1
+        val end = from + multi.size
+        return if (end <= folded.size && multi.indices.all { multi[it] == folded[from + it] }) end else -1
     }
 
     /**
@@ -209,6 +230,9 @@ private const val LOW_BITS = 0x3FF
 private const val SUPPLEMENTARY_START = 0x10000
 private const val SURROGATE_BITS = 10
 private const val HEX = 16
+
+// The longest full case fold in MULTI_FOLD_DATA: ΐ folds to three code points.
+private const val MAX_FOLD_LENGTH = 3
 
 private val LETTERS by lazy { RangeTable(LETTER_DATA) }
 private val DECIMAL_DIGITS by lazy { RangeTable(DECIMAL_DIGIT_DATA) }
