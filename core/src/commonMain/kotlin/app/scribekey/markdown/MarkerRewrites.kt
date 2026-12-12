@@ -24,7 +24,9 @@ const val CHECKED_GLYPH = "☑ "
  * like a checklist and a bullet looks like a bullet.
  *
  * Numbers are left alone: `3.` is already the symbol it stands for, and replacing it with anything
- * loses the number. Read-only fences hide their whole line; editing keeps them reachable.
+ * loses the number. Read-only fences hide their whole line; editing keeps them reachable. A quote's
+ * `>` markers become the space its bars are drawn in, character for character ([quoteRewrite]), and
+ * only when the platform draws them.
  */
 fun markerRewrites(
     source: CharSequence,
@@ -34,8 +36,10 @@ fun markerRewrites(
     diagrams: List<MarkerRewrite> = emptyList(),
     /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
     startsNote: Boolean = true,
+    /** Whether the platform draws a quote's bars, so its `>` markers are drawn as space for them. */
+    quotes: Boolean = false,
 ): List<MarkerRewrite> {
-    val markers = markdownMarkerRewrites(source, selection, editing, startsNote)
+    val markers = markdownMarkerRewrites(source, selection, editing, startsNote, quotes)
     if (diagrams.isEmpty()) return markers
     val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
     return (outside + diagrams).sortedBy { it.start }
@@ -46,23 +50,17 @@ private fun markdownMarkerRewrites(
     selection: SourceRange,
     editing: Boolean,
     startsNote: Boolean,
+    quotes: Boolean,
 ): List<MarkerRewrite> {
     val document = parseMarkdown(source, startsNote)
     val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val quoteDepths = if (quotes) blockQuoteDepths(document.lines) else emptyMap()
     val blocks = document.lines.filterNot { it in editingLines && !staysDrawn(it, selection) }.mapNotNull { line ->
-        val indent = source.subSequence(line.start, line.start + line.indent).toString()
-        val glyph = when (line.kind) {
-            BlockKind.Heading -> ""
-            BlockKind.Bullet -> BULLET_GLYPH
-            BlockKind.Task -> if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH
-            BlockKind.Code -> return@mapNotNull if (!editing && line.level > 0) {
-                MarkerRewrite(line.start, minOf(line.end + 1, source.length), "")
-            } else {
-                null
-            }
-            BlockKind.Body, BlockKind.Numbered -> return@mapNotNull null
+        if (line.kind == BlockKind.Quote) {
+            quoteDepths[line.start]?.let { quoteRewrite(source, line, it) }
+        } else {
+            blockRewrite(source, line, editing)
         }
-        MarkerRewrite(line.start, line.markerEnd, indent + glyph)
     }
     val delimiters = document.inline
         .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
@@ -73,6 +71,22 @@ private fun markdownMarkerRewrites(
             )
         }
     return (blocks + delimiters).sortedBy { it.start }
+}
+
+/** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
+private fun blockRewrite(source: CharSequence, line: MarkdownLine, editing: Boolean): MarkerRewrite? {
+    val indent = source.subSequence(line.start, line.start + line.indent).toString()
+    return when (line.kind) {
+        BlockKind.Heading -> MarkerRewrite(line.start, line.markerEnd, indent)
+        BlockKind.Bullet -> MarkerRewrite(line.start, line.markerEnd, indent + BULLET_GLYPH)
+        BlockKind.Task ->
+            MarkerRewrite(line.start, line.markerEnd, indent + if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH)
+        // A read-only fence hides its whole line.
+        BlockKind.Code -> MarkerRewrite(line.start, minOf(line.end + 1, source.length), "").takeIf {
+            !editing && line.level > 0
+        }
+        BlockKind.Body, BlockKind.Numbered, BlockKind.Quote -> null
+    }
 }
 
 /**

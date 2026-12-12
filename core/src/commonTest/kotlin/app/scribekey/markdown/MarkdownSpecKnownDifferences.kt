@@ -53,8 +53,8 @@ internal val MARKDOWN_KNOWN_DIFFERENCES: List<Cause> = listOf(
     Cause(
         heading = "Block constructs the parser leaves as body text",
         reason =
-            "Block quotes are not recognised: `>` is body text, so a heading, list or code block inside a " +
-            "quote, or a list after one, is not read as the spec reads it",
+            "Inside a block quote everything after its `>` markers is body text, so a heading, list or code " +
+            "block inside a quote, or a list after one, is not read as the spec reads it",
         ids = listOf(
             "commonmark-0.31.2 #6", "commonmark-0.31.2 #128", "commonmark-0.31.2 #228",
             "commonmark-0.31.2 #229", "commonmark-0.31.2 #230", "commonmark-0.31.2 #232",
@@ -62,6 +62,13 @@ internal val MARKDOWN_KNOWN_DIFFERENCES: List<Cause> = listOf(
             "commonmark-0.31.2 #259", "commonmark-0.31.2 #260", "commonmark-0.31.2 #292",
             "commonmark-0.31.2 #293",
         ),
+    ),
+    Cause(
+        heading = "Block quote depth",
+        reason =
+            "Each line is as deep as its own `>` markers: a line that continues a quote's paragraph lazily, " +
+            "with fewer markers or none, stays in that quote in the spec",
+        ids = listOf("commonmark-0.31.2 #233", "commonmark-0.31.2 #251"),
     ),
     Cause(
         heading = "List and heading markers",

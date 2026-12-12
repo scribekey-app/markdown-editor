@@ -60,7 +60,12 @@ internal data class MarkdownColors(
     val done: Color = Color.Unspecified,
     /** An inline `#tag`, `#` included; unspecified draws none. */
     val tag: Color = Color.Unspecified,
+    /** A quote's bars; unspecified draws none, and its `>` markers stay as typed. */
+    val quote: Color = Color.Unspecified,
 )
+
+/** Whether these colours draw quotes, which decides their markers, indents and bars together. */
+internal val MarkdownColors.drawsQuotes: Boolean get() = quote.isSpecified
 
 /**
  * Heading sizes, as multiples of the transcript's own body size.
@@ -122,7 +127,13 @@ internal class MarkdownOutputTransformation(
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
         val drawnDiagrams = diagrams(source)
-        val rewrites = markerRewrites(source, selection.toSourceRange(), editing, drawnDiagrams.asRewrites())
+        val rewrites = markerRewrites(
+            source,
+            selection.toSourceRange(),
+            editing,
+            drawnDiagrams.asRewrites(),
+            quotes = colors.drawsQuotes,
+        )
         val offsets = MarkerOffsets(rewrites)
         val placed = place(source)
         // Mark slots, placed in drawn coordinates. Each is an insertion, so a style starting at its
@@ -138,7 +149,8 @@ internal class MarkdownOutputTransformation(
         // Same length as the newline each one replaces, so the marker rewrites below still run in
         // the source's own coordinates. A card's slot is a paragraph of its own, so a newline just
         // before one falls on a paragraph boundary too.
-        (quietNewlines(source) + markNewlines(source, placed.marks) + blockNewlines(source, drawnDiagrams))
+        val quiet = quietNewlines(source, colors.drawsQuotes)
+        (quiet + markNewlines(source, placed.marks) + blockNewlines(source, drawnDiagrams))
             .distinct()
             .forEach { replace(it, it + 1, QUIET_NEWLINE) }
         // Descending, so each replacement's own indices are still the source's — everything before
@@ -250,7 +262,7 @@ internal fun markdownStyles(
 ): List<MarkdownStyle> {
     val document = parseMarkdown(source, startsNote)
     val styles = mutableListOf<MarkdownStyle>()
-    paragraphRuns(document.lines).forEach { run ->
+    paragraphRuns(document.lines, colors.drawsQuotes).forEach { run ->
         styles += MarkdownStyle.Paragraph(
             run.key.style(bodySize, bodyLineHeight),
             run.first.start,
@@ -362,7 +374,7 @@ private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: Tex
         } else {
             emptyList()
         }
-        BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered -> emptyList()
+        BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Quote -> emptyList()
     }
 
 internal fun headingScale(level: Int): Float = HEADING_SCALE[(level - 1).coerceIn(0, HEADING_SCALE.lastIndex)]

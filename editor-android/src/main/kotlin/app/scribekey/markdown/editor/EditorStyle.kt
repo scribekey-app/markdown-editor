@@ -34,7 +34,14 @@ internal data class EditorStyle(
     val labels: ListItemLabels,
     val bodySp: Float = DEFAULT_BODY_SP,
     val lineHeightSp: Float = DEFAULT_LINE_HEIGHT_SP,
+    /** A quote's bars; null draws none, and a `>` line stays as typed. */
+    val quote: Int? = null,
+    /** How wide a quote's bar is drawn. */
+    val quoteBarDp: Float = 0f,
 )
+
+/** The colour quote bars are drawn in, unspecified when this style draws none. */
+internal val EditorStyle.quoteColor: Color get() = quote?.let(::Color) ?: Color.Unspecified
 
 internal fun EditorStyle.markdownColors(): MarkdownColors = MarkdownColors(
     syntax = Color(syntax),
@@ -43,4 +50,5 @@ internal fun EditorStyle.markdownColors(): MarkdownColors = MarkdownColors(
     onHighlight = Color(onHighlight),
     code = Color(code),
     tag = Color(tag),
+    quote = quoteColor,
 )

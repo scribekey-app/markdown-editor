@@ -52,8 +52,11 @@ private fun headingEdit(source: String, selection: SourceRange, level: Int?): Te
 }
 
 /**
- * Bullets, numbers or checkboxes over every line the selection touches, or the one line under a
- * collapsed cursor. Applying the kind a block already has removes it.
+ * Bullets, numbers, checkboxes or a quote over every line the selection touches, or the one line
+ * under a collapsed cursor. Applying the kind a block already has removes it.
+ *
+ * A quote goes around what the line already is ([quotedMarker]): quoting a bullet keeps the bullet,
+ * and removing a quote takes every level of it.
  */
 fun toggleBlock(source: String, selection: SourceRange, kind: BlockKind): TextEdit {
     val lines = parseMarkdown(source).linesIn(selection.min, selection.max)
@@ -61,7 +64,11 @@ fun toggleBlock(source: String, selection: SourceRange, kind: BlockKind): TextEd
     var ordinal = 1
     val swaps = lines.map { line ->
         val indent = source.substring(line.start, line.start + line.indent)
-        val marker = if (removing) indent else indent + blockMarker(kind, ordinal++)
+        val marker = when {
+            removing -> indent
+            kind == BlockKind.Quote -> quotedMarker(source, line)
+            else -> indent + blockMarker(kind, ordinal++)
+        }
         MarkerSwap(line, marker.length, marker)
     }
     return TextEdit(
@@ -188,6 +195,7 @@ data class ActiveFormats(
     val numbered: Boolean = false,
     val task: Boolean = false,
     val codeBlock: Boolean = false,
+    val quote: Boolean = false,
 )
 
 /**
@@ -217,6 +225,7 @@ fun activeFormats(source: CharSequence, selection: SourceRange): ActiveFormats {
         numbered = lines.all { it.kind == BlockKind.Numbered },
         task = lines.all { it.kind == BlockKind.Task },
         codeBlock = lines.all { it.kind == BlockKind.Code },
+        quote = lines.all { it.kind == BlockKind.Quote },
     )
 }
 

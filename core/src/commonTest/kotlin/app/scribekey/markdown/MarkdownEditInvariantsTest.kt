@@ -16,7 +16,7 @@ class MarkdownEditInvariantsTest {
     fun `styling never changes the text`() {
         everyCase { case ->
             val builder = StringBuilder(case.text)
-            val rewrites = markerRewrites(builder, case.selection, case.editing, diagramsFor(case))
+            val rewrites = markerRewrites(builder, case.selection, case.editing, diagramsFor(case), quotes = true)
             MarkerOffsets(rewrites).map(case.selection.max)
             parseMarkdown(builder)
             check(builder.toString() == case.text) {
@@ -35,7 +35,7 @@ class MarkdownEditInvariantsTest {
     @Test
     fun `offsets map in order and the drawn length is the source plus delta`() {
         everyCase { case ->
-            val rewrites = markerRewrites(case.text, case.selection, case.editing, diagramsFor(case))
+            val rewrites = markerRewrites(case.text, case.selection, case.editing, diagramsFor(case), quotes = true)
             val offsets = MarkerOffsets(rewrites)
             val drawn = drawn(case.text, rewrites)
             val context = "rewrites=${MarkdownCase.show(rewrites)}"
@@ -73,6 +73,22 @@ class MarkdownEditInvariantsTest {
                     check(mapped < drawn.length && drawn[mapped] == case.text[offset]) {
                         case.describe("offset $offset maps to $mapped, which draws a different character, $context")
                     }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `a drawn quote moves no offset outside its markers`() {
+        everyCase { case ->
+            val plain = MarkerOffsets(markerRewrites(case.text, case.selection, case.editing, diagramsFor(case)))
+            val rewrites = markerRewrites(case.text, case.selection, case.editing, diagramsFor(case), quotes = true)
+            val drawn = MarkerOffsets(rewrites)
+            val quotes = rewrites.filter { QUOTE_LEVEL_GLYPH in it.replacement }
+            for (offset in 0..case.text.length) {
+                if (quotes.none { offset > it.start && offset < it.end }) {
+                    val (with, without) = drawn.map(offset) to plain.map(offset)
+                    check(with == without) { case.describe("offset $offset maps to $with with quotes, $without not") }
                 }
             }
         }
@@ -122,7 +138,7 @@ class MarkdownEditInvariantsTest {
         val applied = casesThatApply { case ->
             val touched = parseMarkdown(case.text).linesIn(case.selection.min, case.selection.max)
             var ran = false
-            listOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task).forEach { kind ->
+            listOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task, BlockKind.Quote).forEach { kind ->
                 // The first toggle puts a marker on lines that have none, so only lines that are
                 // plain body text come back as they were.
                 if (touched.all { it.kind == BlockKind.Body }) {
@@ -295,6 +311,8 @@ class MarkdownEditInvariantsTest {
         }
         assertTrue(split >= MIN_REACH, "only $split selections split a pair")
         assertTrue(count { frontmatterOf(it) != null } >= MIN_REACH, "too few texts open with frontmatter")
+        val quoted = count { text -> parseMarkdown(text).lines.any { it.kind == BlockKind.Quote && it.level > 1 } }
+        assertTrue(quoted >= MIN_REACH, "too few texts hold a nested quote")
         // Pinned: another platform that draws a different case from a seed fails here, not in an invariant.
         assertEquals(PINNED_SEED_7, MarkdownCase(7).text.let(MarkdownCase::show))
     }
@@ -404,7 +422,7 @@ class MarkdownEditInvariantsTest {
         add("setHeading(1)" to setHeading(case.text, case.selection, 1))
         add("setHeading(6)" to setHeading(case.text, case.selection, MAX_HEADING_LEVEL))
         add("clearBlock" to clearBlock(case.text, case.selection))
-        listOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task).forEach {
+        listOf(BlockKind.Bullet, BlockKind.Numbered, BlockKind.Task, BlockKind.Quote).forEach {
             add("toggleBlock($it)" to toggleBlock(case.text, case.selection, it))
         }
         add("indentLines(true)" to indentLines(case.text, case.selection, increase = true))

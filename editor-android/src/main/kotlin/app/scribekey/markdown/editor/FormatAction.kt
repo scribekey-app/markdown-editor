@@ -28,6 +28,7 @@ internal enum class FormatAction(val label: String) {
     Strikethrough("Strikethrough"),
     InlineCode("Code"),
     CodeBlock("Code block"),
+    Quote("Quote"),
     Link("Link"),
     Indent("Indent"),
     Outdent("Outdent"),
@@ -51,6 +52,7 @@ internal fun FormatAction.directEdit(source: String, selection: TextRange): Text
     FormatAction.Numbered -> toggleBlock(source, selection.toSourceRange(), BlockKind.Numbered)
     FormatAction.Checklist -> toggleBlock(source, selection.toSourceRange(), BlockKind.Task)
     FormatAction.CodeBlock -> toggleCodeBlock(source, selection.toSourceRange())
+    FormatAction.Quote -> toggleBlock(source, selection.toSourceRange(), BlockKind.Quote)
     FormatAction.Indent -> indentLines(source, selection.toSourceRange(), increase = true)
     FormatAction.Outdent -> indentLines(source, selection.toSourceRange(), increase = false)
 }
@@ -72,11 +74,20 @@ internal fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this)
     FormatAction.Numbered -> active.numbered
     FormatAction.Checklist -> active.task
     FormatAction.CodeBlock -> active.codeBlock
+    FormatAction.Quote -> active.quote
     FormatAction.Link, FormatAction.Indent, FormatAction.Outdent -> false
 }
 
 /** One control's place in the row: where it sits, and whether it is there at all. */
 internal data class ToolbarItem(val action: FormatAction, val visible: Boolean)
+
+/**
+ * [items] without Quote unless [quotes]: the Quotes toggle's gate on the row (#2090). A row
+ * rearranged while it is off is stored without Quote, which comes back at the row's end once the
+ * toggle is on, as a control new to the build does ([decodeToolbar]).
+ */
+internal fun offeredToolbar(items: List<ToolbarItem>, quotes: Boolean): List<ToolbarItem> =
+    if (quotes) items else items.filterNot { it.action == FormatAction.Quote }
 
 /** Every control, in declaration order, all shown. What a device that has never been told otherwise gets. */
 internal val DefaultToolbar: List<ToolbarItem> = FormatAction.entries.map { ToolbarItem(it, visible = true) }

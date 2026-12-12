@@ -79,6 +79,7 @@ internal fun expectedCounts(html: String): Map<String, Int> {
         "tasks" to boxes.size,
         "ticked" to boxes.count { it.contains("checked") },
         "code lines" to count(html, "<pre><code"),
+        "quotes" to count(html, "<blockquote>"),
         "bold" to count(inline, "<strong>"),
         "italic" to count(inline, "<em>"),
         "strikethrough" to count(inline, "<del>"),
@@ -96,11 +97,27 @@ internal fun reportedCounts(document: MarkdownDocument): Map<String, Int> {
         "tasks" to lines.count { it.kind == BlockKind.Task },
         "ticked" to lines.count { it.kind == BlockKind.Task && it.checked },
         "code lines" to lines.count { it.kind == BlockKind.Code },
+        "quotes" to quoteCount(lines),
         "bold" to spans(Emphasis.Bold),
         "italic" to spans(Emphasis.Italic),
         "strikethrough" to spans(Emphasis.Strikethrough),
         "code" to spans(Emphasis.Code),
     )
+}
+
+/**
+ * How many `<blockquote>`s the parser's quote lines stand for: each run of quote lines opens as many
+ * as its first line is deep, and one more each time a line goes deeper than the line above it.
+ */
+private fun quoteCount(lines: List<MarkdownLine>): Int {
+    var count = 0
+    var depth = 0
+    lines.forEach { line ->
+        val level = if (line.kind == BlockKind.Quote) line.level else 0
+        if (level > depth) count += level - depth
+        depth = level
+    }
+    return count
 }
 
 /**
@@ -204,5 +221,8 @@ class MarkdownSpecConformanceTest {
         assertEquals(emptyList(), differences("```\n`a`\n```", "<pre><code>`a`\n</code></pre>\n"))
         val unticked = "<ul>\n<li><input checked=\"\" type=\"checkbox\"> a</li>\n</ul>\n"
         assertEquals(listOf("ticked: expected 1, parser 0"), differences("- [ ] a", unticked))
+        val nested = "<blockquote>\n<p>a</p>\n<blockquote>\n<p>b</p>\n</blockquote>\n</blockquote>\n"
+        assertEquals(emptyList(), differences("> a\n>\n> > b", nested))
+        assertEquals(listOf("quotes: expected 2, parser 1"), differences("> a\n>\n> b", nested))
     }
 }

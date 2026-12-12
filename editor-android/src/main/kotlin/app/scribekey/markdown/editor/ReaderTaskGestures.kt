@@ -125,9 +125,10 @@ internal fun ReaderPartText(
         Modifier.readerTaskGestures(partText, partStart, startsNote, { layout }, onEdit, drag, editorStyle)
             .listItemActions(actions, onEdit)
     }
+    val quotes = remember(partText, startsNote, editorStyle.quote) { readerQuotes(partText, startsNote, editorStyle) }
     Text(
-        markdownPresentationThemed(AnnotatedString(partText), startsNote),
-        modifier.then(interactive),
+        markdownPresentationThemed(AnnotatedString(partText), startsNote, editorStyle.quoteColor),
+        modifier.then(interactive).quoteBars(editorStyle, { layout }, { quotes }),
         color = color,
         style = style,
         onTextLayout = { layout = it },

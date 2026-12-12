@@ -26,6 +26,12 @@ enum class BlockKind {
 
     /** A fence line, and every line between a pair of them. Nothing inside is parsed further. */
     Code,
+
+    /**
+     * A block quote line: `>` after its indent, and `> >` or `>>` nested, its level the depth. The
+     * rest of the line is body text: a heading or list item inside a quote is not read as one.
+     */
+    Quote,
 }
 
 /**
@@ -308,7 +314,9 @@ private fun classifyLine(source: CharSequence, start: Int, end: Int): MarkdownLi
     val markerEnd = match?.let { it.range.last + 1 }
     val hashes = match?.groups?.get("hashes")?.value
     val box = match?.groups?.get("box")?.value
+    val quote = quoteLine(source, body)
     return when {
+        quote != null -> quote
         match == null || markerEnd == null -> numberedLine(source, body)
         markerEnd > end || isThematicBreak(source.subSequence(start, end)) -> body
         hashes != null ->
@@ -367,4 +375,5 @@ fun blockMarker(kind: BlockKind, level: Int): String = when (kind) {
     BlockKind.Bullet -> "- "
     BlockKind.Numbered -> "$level. "
     BlockKind.Task -> "- [ ] "
+    BlockKind.Quote -> QUOTE_MARKER.repeat(level.coerceAtLeast(1))
 }

@@ -21,8 +21,14 @@ internal fun markdownPresentation(source: AnnotatedString): AnnotatedString = ma
 
 /** [startsNote] is false for a piece of a note that does not start it, as `parseMarkdown` takes it. */
 @Composable
-internal fun markdownPresentationThemed(source: AnnotatedString, startsNote: Boolean = true): AnnotatedString {
-    return markdownPresentation(source, rememberMarkdownPreviewColors(), startsNote)
+internal fun markdownPresentationThemed(
+    source: AnnotatedString,
+    startsNote: Boolean = true,
+    /** A quote's bars; unspecified leaves a `>` line as typed. */
+    quote: Color = Color.Unspecified,
+): AnnotatedString {
+    val colors = rememberMarkdownPreviewColors()
+    return markdownPresentation(source, remember(colors, quote) { colors.copy(quote = quote) }, startsNote)
 }
 
 @Composable
@@ -46,7 +52,13 @@ internal fun markdownPresentation(
     colors: MarkdownColors,
     startsNote: Boolean = true,
 ): AnnotatedString {
-    val rewrites = markerRewrites(source, SourceRange(0), editing = false, startsNote = startsNote)
+    val rewrites = markerRewrites(
+        source,
+        SourceRange(0),
+        editing = false,
+        startsNote = startsNote,
+        quotes = colors.drawsQuotes,
+    )
     val offsets = MarkerOffsets(rewrites)
     val styles = drawnStyles(source.text, rewrites, colors, startsNote = startsNote)
     var text = source.text

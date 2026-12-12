@@ -44,9 +44,19 @@ internal class MarkdownCase(val seed: Long) {
 
     private fun buildText(): String {
         val pieces = 1 + random.next(MAX_PIECES)
-        return buildString {
-            append(frontmatterPrefix())
-            repeat(pieces) { append(random.pick(FRAGMENTS)) }
+        val body = buildString { repeat(pieces) { append(random.pick(FRAGMENTS)) } }
+        return frontmatterPrefix() + quoted(body)
+    }
+
+    /**
+     * One case in [QUOTES_ONE_IN] has quote markers at the start of some of its lines (#2090). Drawn
+     * from a generator of its own, so the cases without them are the ones they were before.
+     */
+    private fun quoted(body: String): String {
+        val own = SeededRandom(seed xor QUOTES_SALT)
+        if (own.next(QUOTES_ONE_IN) != 0) return body
+        return body.split('\n').joinToString("\n") { line ->
+            if (own.next(2) == 0) own.pick(QUOTES) + line else line
         }
     }
 
@@ -71,6 +81,11 @@ internal class MarkdownCase(val seed: Long) {
         private const val EDITING_ONE_IN = 8
         private const val FRONTMATTER_ONE_IN = 4
         private const val FRONTMATTER_SALT = 0x2094L
+        private const val QUOTES_ONE_IN = 4
+        private const val QUOTES_SALT = 0x2090L
+
+        // Spaced and unspaced, nested, indented, and a marker followed by more than one space.
+        private val QUOTES = listOf("> ", ">", "> > ", ">>", ">>> ", "  > ", ">  ", "> - ", "> # ")
 
         // Readable properties, an empty block, a block whose lines would be Markdown anywhere else,
         // and openings that are not frontmatter at all (no closing line, or text after it).
