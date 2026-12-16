@@ -128,4 +128,167 @@ class MarkerRewritesTest {
             assertEquals(drawn(source, selection).length, source.length + MarkerOffsets(rewrites).delta)
         }
     }
+
+    @Test
+    fun `empty rewrites leave offsets and delta unchanged`() {
+        val offsets = MarkerOffsets(emptyList())
+        assertEquals(0, offsets.delta)
+        listOf(-5, 0, 1, 42, 1000).forEach { offset ->
+            assertEquals(offset, offsets.map(offset))
+        }
+    }
+
+    @Test
+    fun `offsets before the first rewrite and after the last rewrite map cleanly`() {
+        val rewrites = listOf(
+            MarkerRewrite(5, 11, UNCHECKED_GLYPH), // delta -4
+            MarkerRewrite(20, 22, ""), // delta -2
+            MarkerRewrite(30, 31, ">>>"), // delta +2
+        )
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(-4, offsets.delta)
+
+        // Before the first rewrite
+        assertEquals(0, offsets.map(0))
+        assertEquals(4, offsets.map(4))
+        assertEquals(5, offsets.map(5))
+
+        // After the last rewrite
+        assertEquals(27, offsets.map(31))
+        assertEquals(46, offsets.map(50))
+    }
+
+    @Test
+    fun `adjacent rewrites include every completed rewrite shift at the boundary`() {
+        val rewrites = listOf(
+            MarkerRewrite(2, 5, "x"), // delta -2, drawn [2, 3)
+            MarkerRewrite(5, 8, "yyyy"), // delta +1, drawn [3, 7)
+            MarkerRewrite(8, 10, ""), // delta -2, drawn [7, 7)
+        )
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(-3, offsets.delta)
+
+        assertEquals(2, offsets.map(2))
+        assertEquals(3, offsets.map(3)) // inside first -> end of "x"
+        assertEquals(3, offsets.map(4)) // inside first -> end of "x"
+        assertEquals(3, offsets.map(5)) // boundary between first and second
+        assertEquals(7, offsets.map(6)) // inside second -> end of "yyyy"
+        assertEquals(7, offsets.map(7)) // inside second -> end of "yyyy"
+        assertEquals(7, offsets.map(8)) // boundary between second and third
+        assertEquals(7, offsets.map(9)) // inside third -> end of ""
+        assertEquals(7, offsets.map(10)) // after third
+        assertEquals(12, offsets.map(15))
+    }
+
+    @Test
+    fun `zero-length rewrites shift offsets at and after their position`() {
+        val rewrites = listOf(
+            MarkerRewrite(4, 4, "AB"), // delta +2
+            MarkerRewrite(4, 4, "CDE"), // delta +3 (consecutive zero-length at same offset)
+            MarkerRewrite(4, 7, "x"), // delta -2 (adjacent non-empty rewrite)
+            MarkerRewrite(10, 10, "!"), // delta +1
+        )
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(4, offsets.delta)
+
+        assertEquals(3, offsets.map(3))
+        assertEquals(9, offsets.map(4)) // past both zero-length rewrites at 4, at start of [4, 7)
+        assertEquals(10, offsets.map(5)) // inside [4, 7) -> 4 + 5 + 1 = 10
+        assertEquals(10, offsets.map(6)) // inside [4, 7)
+        assertEquals(10, offsets.map(7)) // at end of [4, 7)
+        assertEquals(12, offsets.map(9))
+        assertEquals(14, offsets.map(10)) // includes zero-length rewrite at 10
+        assertEquals(15, offsets.map(11))
+    }
+
+    @Test
+    fun `offsets strictly inside replaced ranges collapse to the replacement end`() {
+        val rewrites = listOf(
+            MarkerRewrite(0, 6, CHECKED_GLYPH), // [0, 6) -> 2 chars, delta -4
+            MarkerRewrite(10, 14, ""), // [10, 14) -> 0 chars, delta -4
+            MarkerRewrite(18, 20, "12345"), // [18, 20) -> 5 chars, delta +3
+        )
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(-5, offsets.delta)
+
+        assertEquals(0, offsets.map(0))
+        for (inside in 1 until 6) {
+            assertEquals(2, offsets.map(inside))
+        }
+        assertEquals(2, offsets.map(6))
+
+        assertEquals(6, offsets.map(10))
+        for (inside in 11 until 14) {
+            assertEquals(6, offsets.map(inside))
+        }
+        assertEquals(6, offsets.map(14))
+
+        assertEquals(10, offsets.map(18))
+        assertEquals(15, offsets.map(19))
+        assertEquals(15, offsets.map(20))
+    }
+
+    @Test
+    fun `binary search matches linear reference on a document with thousands of markers`() {
+        fun linearMap(rewrites: List<MarkerRewrite>, offset: Int): Int {
+            var shift = 0
+            val landed = rewrites.firstNotNullOfOrNull { rewrite ->
+                when {
+                    offset >= rewrite.end -> {
+                        shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
+                        null
+                    }
+                    offset > rewrite.start -> rewrite.start + shift + rewrite.replacement.length
+                    else -> offset + shift
+                }
+            }
+            return landed ?: (offset + shift)
+        }
+
+        val rewrites = buildList {
+            var pos = 0
+            for (i in 0 until 3000) {
+                when (i % 5) {
+                    0 -> {
+                        add(MarkerRewrite(pos, pos + 6, UNCHECKED_GLYPH))
+                        pos += 14
+                    }
+                    1 -> {
+                        add(MarkerRewrite(pos, pos + 2, ""))
+                        pos += 2 // adjacent to next rewrite
+                    }
+                    2 -> {
+                        add(MarkerRewrite(pos, pos, "+")) // zero-length rewrite
+                        pos += 7
+                    }
+                    3 -> {
+                        add(MarkerRewrite(pos, pos + 3, ""))
+                        pos += 11
+                    }
+                    else -> {
+                        add(MarkerRewrite(pos, pos + 2, BULLET_GLYPH))
+                        pos += 9
+                    }
+                }
+            }
+        }
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(rewrites.sumOf { it.replacement.length - (it.end - it.start) }, offsets.delta)
+
+        val sampledOffsets = buildList {
+            add(0)
+            for (i in rewrites.indices step 7) {
+                val r = rewrites[i]
+                if (r.start > 0) add(r.start - 1)
+                add(r.start)
+                if (r.end > r.start + 1) add(r.start + 1)
+                add(r.end)
+                add(r.end + 1)
+            }
+            add(rewrites.last().end + 25)
+        }
+        sampledOffsets.forEach { offset ->
+            assertEquals(linearMap(rewrites, offset), offsets.map(offset), "mismatch at offset=$offset")
+        }
+    }
 }
