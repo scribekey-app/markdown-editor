@@ -3,6 +3,7 @@
 
 package app.scribekey.markdown.editor
 
+import app.scribekey.markdown.ListItemLabels
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
