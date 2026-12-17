@@ -159,22 +159,34 @@ private fun taskBoxIndex(source: CharSequence, line: MarkdownLine): Int? =
  * it can be dropped, rather than leaving a style claiming characters that are no longer drawn.
  */
 class MarkerOffsets(private val rewrites: List<MarkerRewrite>) {
+    private val prefixShifts: IntArray = IntArray(rewrites.size + 1).also { shifts ->
+        for (i in rewrites.indices) {
+            val rewrite = rewrites[i]
+            shifts[i + 1] = shifts[i] + rewrite.replacement.length - (rewrite.end - rewrite.start)
+        }
+    }
 
     /** How much longer or shorter the drawn text is than the source. */
-    val delta: Int = rewrites.sumOf { it.replacement.length - (it.end - it.start) }
+    val delta: Int = prefixShifts[rewrites.size]
 
     fun map(offset: Int): Int {
-        var shift = 0
-        val landed = rewrites.firstNotNullOfOrNull { rewrite ->
-            when {
-                offset >= rewrite.end -> {
-                    shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
-                    null
-                }
-                offset > rewrite.start -> rewrite.start + shift + rewrite.replacement.length
-                else -> offset + shift
+        var lo = 0
+        var hi = rewrites.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (rewrites[mid].end <= offset) {
+                lo = mid + 1
+            } else {
+                hi = mid
             }
         }
-        return landed ?: (offset + shift)
+        val shift = prefixShifts[lo]
+        if (lo == rewrites.size) return offset + shift
+        val rewrite = rewrites[lo]
+        return if (offset > rewrite.start) {
+            rewrite.start + shift + rewrite.replacement.length
+        } else {
+            offset + shift
+        }
     }
 }
