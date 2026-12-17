@@ -4,6 +4,7 @@
 
 package app.scribekey.markdown.editor
 
+import app.scribekey.markdown.headingScale
 import app.scribekey.markdown.MarkdownLine
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.parseMarkdown

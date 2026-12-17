@@ -1,6 +1,7 @@
 package app.scribekey.markdown.editor
 
 import app.scribekey.markdown.inlineHashtags
+import app.scribekey.markdown.headingScale
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.Emphasis
 import app.scribekey.markdown.MarkdownLine
@@ -66,20 +67,6 @@ data class MarkdownColors(
 
 /** Whether these colours draw quotes, which decides their markers, indents and bars together. */
 internal val MarkdownColors.drawsQuotes: Boolean get() = quote.isSpecified
-
-/**
- * Heading sizes, as multiples of the transcript's own body size.
- *
- * Six tiers because the picker offers six. The bottom two land under body size, which is what an
- * H5 and an H6 are for — a labelled sub-point, still bolder and still in the heading colour.
- */
-private const val H1_SCALE = 1.5f
-private const val H2_SCALE = 1.28f
-private const val H3_SCALE = 1.12f
-private const val H4_SCALE = 1.0f
-private const val H5_SCALE = 0.94f
-private const val H6_SCALE = 0.88f
-private val HEADING_SCALE = listOf(H1_SCALE, H2_SCALE, H3_SCALE, H4_SCALE, H5_SCALE, H6_SCALE)
 
 /**
  * Renders markdown source live, without changing a character of what is stored.
@@ -376,8 +363,6 @@ private fun lineStyles(line: MarkdownLine, colors: MarkdownColors, bodySize: Tex
         }
         BlockKind.Body, BlockKind.Bullet, BlockKind.Numbered, BlockKind.Quote -> emptyList()
     }
-
-internal fun headingScale(level: Int): Float = HEADING_SCALE[(level - 1).coerceIn(0, HEADING_SCALE.lastIndex)]
 
 private fun emphasisStyle(span: InlineSpan, colors: MarkdownColors): MarkdownStyle.Span = MarkdownStyle.Span(
     style = when (span.emphasis) {

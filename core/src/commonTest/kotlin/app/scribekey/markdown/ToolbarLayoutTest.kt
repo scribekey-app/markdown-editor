@@ -1,17 +1,9 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import app.scribekey.markdown.editor.DefaultToolbar
-import app.scribekey.markdown.editor.FormatAction
-import app.scribekey.markdown.editor.decodeToolbar
-import app.scribekey.markdown.editor.encodeToolbar
-import app.scribekey.markdown.editor.isActive
-import app.scribekey.markdown.editor.moved
-import app.scribekey.markdown.editor.toggledVisibility
-import app.scribekey.markdown.Emphasis
-import app.scribekey.markdown.ActiveFormats
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /**
  * The stored row outlives the version that wrote it, so the two cases that matter are a control
@@ -33,7 +25,7 @@ class ToolbarLayoutTest {
     }
 
     @Test
-    fun `every control hidden is a real arrangement, not an absent one`() {
+    fun `every control hidden is a real arrangement and not an absent one`() {
         val allHidden = DefaultToolbar.map { it.copy(visible = false) }
         assertEquals(allHidden, decodeToolbar(encodeToolbar(allHidden)))
     }
@@ -46,7 +38,7 @@ class ToolbarLayoutTest {
     }
 
     @Test
-    fun `a control the stored row predates is appended, visible`() {
+    fun `a control the stored row predates is appended visible`() {
         val decoded = decodeToolbar("Bold,-Italic")
         assertEquals(FormatAction.entries.size, decoded.size)
         assertEquals(FormatAction.Bold, decoded.first().action)
@@ -68,7 +60,7 @@ class ToolbarLayoutTest {
     }
 
     @Test
-    fun `indent, outdent and link never read as on`() {
+    fun `indent outdent and link never read as on`() {
         val everything = ActiveFormats(
             headingLevel = 2,
             emphasis = Emphasis.entries.toSet(),
@@ -80,5 +72,35 @@ class ToolbarLayoutTest {
         listOf(FormatAction.Indent, FormatAction.Outdent, FormatAction.Link).forEach {
             assertTrue(!it.isActive(everything))
         }
+    }
+
+    @Test
+    fun `each direct control writes the same splice as the edit it names`() {
+        val source = "plan the week"
+        val word = SourceRange(9, 13)
+        assertEquals(toggleEmphasis(source, word, Emphasis.Bold), FormatAction.Bold.directEdit(source, word))
+        assertEquals(toggleBlock(source, word, BlockKind.Task), FormatAction.Checklist.directEdit(source, word))
+        assertEquals("plan the **week**", FormatAction.Bold.directEdit(source, word)!!.applyTo(source))
+        assertEquals("- [ ] plan the week", FormatAction.Checklist.directEdit(source, word)!!.applyTo(source))
+    }
+
+    @Test
+    fun `heading and link ask first so they have no direct edit`() {
+        assertNull(FormatAction.Heading.directEdit("text", SourceRange(0)))
+        assertNull(FormatAction.Link.directEdit("text", SourceRange(0)))
+    }
+
+    @Test
+    fun `the heading menu writes a level or takes the heading off`() {
+        assertEquals("### Plan", pickHeading("Plan", SourceRange(2), 3).applyTo("Plan"))
+        assertEquals("Plan", pickHeading("## Plan", SourceRange(5), null).applyTo("## Plan"))
+    }
+
+    @Test
+    fun `heading sizes step down from one and a half times body text`() {
+        assertEquals(1.5f, headingScale(1))
+        assertEquals(1.0f, headingScale(4))
+        assertEquals(0.88f, headingScale(6))
+        assertEquals(headingScale(6), headingScale(9), "past the last level keeps its size")
     }
 }

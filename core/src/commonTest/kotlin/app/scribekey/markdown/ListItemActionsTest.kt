@@ -1,11 +1,7 @@
-package app.scribekey.ui.home.editor
+package app.scribekey.markdown
 
-import app.scribekey.markdown.editor.ListItemLabels
-import app.scribekey.markdown.editor.caretItemActions
-import app.scribekey.markdown.editor.listItemActions
-import androidx.compose.ui.text.TextRange
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import kotlin.test.Test
+import kotlin.test.assertEquals
 
 class ListItemActionsTest {
 
@@ -21,7 +17,7 @@ class ListItemActionsTest {
     )
 
     private fun labelsFor(source: String, start: Int = 0, end: Int = source.length) =
-        listItemActions(source, start, end, TextRange.Zero, labels).map { it.label }
+        listItemActions(source, start, end, SourceRange(0), labels).map { it.label }
 
     @Test
     fun `each item offers its check and the moves it can make`() {
@@ -40,7 +36,7 @@ class ListItemActionsTest {
     @Test
     fun `a check action flips only the box and a move swaps the items`() {
         val source = "- [ ] milk\n- [x] eggs"
-        val actions = listItemActions(source, 0, source.length, TextRange.Zero, labels).associateBy { it.label }
+        val actions = listItemActions(source, 0, source.length, SourceRange(0), labels).associateBy { it.label }
 
         assertEquals("- [x] milk\n- [x] eggs", actions.getValue("Check milk").edit.applyTo(source))
         assertEquals("- [ ] milk\n- [ ] eggs", actions.getValue("Uncheck eggs").edit.applyTo(source))
@@ -69,9 +65,9 @@ class ListItemActionsTest {
     }
 
     @Test
-    fun `the caret offers its task's tick then its moves, and nothing off a list`() {
+    fun `the caret offers its task's tick then its moves and nothing off a list`() {
         val source = "Intro\n- [ ] milk\n- [ ] eggs"
-        val onEggs = TextRange(source.indexOf("eggs"))
+        val onEggs = SourceRange(source.indexOf("eggs"))
 
         assertEquals(
             listOf("Check item", "Move item up"),
@@ -79,17 +75,17 @@ class ListItemActionsTest {
         )
         assertEquals(
             listOf("Uncheck item"),
-            caretItemActions("- [x] done", TextRange(7), labels).map { it.label },
+            caretItemActions("- [x] done", SourceRange(7), labels).map { it.label },
         )
-        assertEquals(emptyList<String>(), caretItemActions(source, TextRange(2), labels).map { it.label })
+        assertEquals(emptyList<String>(), caretItemActions(source, SourceRange(2), labels).map { it.label })
         assertEquals(
             listOf("Move item down"),
-            caretItemActions("1) a\n2) b", TextRange(1), labels).map { it.label },
+            caretItemActions("1) a\n2) b", SourceRange(1), labels).map { it.label },
         )
     }
 
     @Test
-    fun `parenthesised numbers are items and labels read the words, not the syntax`() {
+    fun `parenthesised numbers are items and labels read the words not the syntax`() {
         assertEquals(
             listOf("Move a down", "Move b up"),
             labelsFor("1) a\n2) b"),

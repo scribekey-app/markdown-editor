@@ -1,0 +1,105 @@
+// What a screen reader offers in place of the gestures a list takes: a tap on a box, and a drag.
+// Each platform hands these to its own accessibility API (TalkBack's custom actions, VoiceOver's).
+
+package app.scribekey.markdown
+
+/** One action a list item offers: what the screen reader reads, and the one edit it applies. */
+data class ListItemAction(val label: String, val edit: TextEdit)
+
+/** The action labels, injected so the builders stay pure. Named ones take the item's text. */
+class ListItemLabels(
+    val check: (String) -> String,
+    val uncheck: (String) -> String,
+    val moveUp: (String) -> String,
+    val moveDown: (String) -> String,
+    /** The caret's own actions, which need no item named: the caret says which it is. */
+    val caretCheck: String,
+    val caretUncheck: String,
+    val caretUp: String,
+    val caretDown: String,
+)
+
+/**
+ * Every list item whose first line starts in [start] until [end]: Check or Uncheck for a task, then
+ * Move up and Move down where the item can go that way. Edits are in [source]'s own coordinates.
+ * A line with no text of its own is left out, since its label would name nothing.
+ */
+fun listItemActions(
+    source: String,
+    start: Int,
+    end: Int,
+    selection: SourceRange,
+    labels: ListItemLabels,
+): List<ListItemAction> = parseMarkdown(source).lines
+    .filter { it.start in start until end && isListItemLine(source, it) }
+    .map { it to itemText(source, it) }
+    .filter { (_, text) -> text.isNotEmpty() }
+    // shortcut: only the first items get actions, so a very long checklist cannot bury the rest of
+    // the menu; page this, or give each paragraph its own node, if people use longer lists by action.
+    .take(MAX_ITEMS_WITH_ACTIONS)
+    .flatMap { (line, text) ->
+        listOfNotNull(
+            taskToggleAtSourceOffset(source, line.start, selection)?.let {
+                ListItemAction(if (line.checked) labels.uncheck(text) else labels.check(text), it)
+            },
+            moveListItem(source, selection, line.start, -1)?.let { ListItemAction(labels.moveUp(text), it) },
+            moveListItem(source, selection, line.start, 1)?.let { ListItemAction(labels.moveDown(text), it) },
+        )
+    }
+
+/** A field's actions: the [caret]'s item, or else every item in the text. */
+fun fieldItemActions(
+    source: CharSequence,
+    selection: SourceRange,
+    caret: Boolean,
+    labels: ListItemLabels,
+): List<ListItemAction> = if (caret) {
+    caretItemActions(source, selection, labels)
+} else {
+    source.toString().let { listItemActions(it, 0, it.length, selection, labels) }
+}
+
+/** The caret's item: the tick for a task, then Move up and Move down where it can go that way. */
+fun caretItemActions(
+    source: CharSequence,
+    selection: SourceRange,
+    labels: ListItemLabels,
+): List<ListItemAction> {
+    val at = selection.min
+    val line = parseMarkdownLines(source, at, at).lineAt(at)
+    val toggle = taskToggleAtSourceOffset(source, at, selection)?.let {
+        ListItemAction(if (line.checked) labels.caretUncheck else labels.caretCheck, it)
+    }
+    // Read on every caret move: the whole text is parsed only on a line that can be an item.
+    val numberedBody = line.kind == BlockKind.Body && source.getOrNull(line.start + line.indent)?.isDigit() == true
+    if (line.kind !in LIST_KINDS && !numberedBody) return listOfNotNull(toggle)
+    val text = source.toString()
+    return listOfNotNull(
+        toggle,
+        moveListItem(text, selection, at, -1)?.let { ListItemAction(labels.caretUp, it) },
+        moveListItem(text, selection, at, 1)?.let { ListItemAction(labels.caretDown, it) },
+    )
+}
+
+/**
+ * The line's words after its marker as they read, without emphasis delimiters or a link's address,
+ * cut short enough to read as a label. A `1)` line is read as Body, so its number is taken off here.
+ */
+private fun itemText(source: String, line: MarkdownLine): String {
+    val text = source.substring(line.markerEnd.coerceAtMost(line.end), line.end)
+        .let { if (line.kind == BlockKind.Body) it.replaceFirst(NUMBER_PREFIX, "") else it }
+        .replace(LINK, "$1")
+        .replace(DELIMITERS, "")
+        .trim()
+    return if (text.length <= MAX_ITEM_TEXT) text else text.take(MAX_ITEM_TEXT).trimEnd() + "…"
+}
+
+private val LIST_KINDS = setOf(BlockKind.Bullet, BlockKind.Task, BlockKind.Numbered)
+private val LINK = Regex("""\[([^\]]*)]\([^)]*\)""")
+private val DELIMITERS = Regex("""\*\*|==|~~|`|(?<!\w)_|_(?!\w)""")
+private val NUMBER_PREFIX = Regex("""^\s*\d+\)\s+""")
+
+private const val MAX_ITEM_TEXT = 40
+
+// Room for a long checklist (up to three actions each) while the actions menu stays scannable.
+private const val MAX_ITEMS_WITH_ACTIONS = 40
