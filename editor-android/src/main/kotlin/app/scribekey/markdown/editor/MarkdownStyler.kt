@@ -127,7 +127,15 @@ class MarkdownOutputTransformation(
         // offset takes it in and one ending there leaves it out.
         val inserts = markInserts(placed.marks, offsets)
         val shifted = { offset: Int -> offset + inserts.insertedBefore(offset) }
-        val styles = drawnStyles(source, rewrites, colors, bodySize, bodyLineHeight).map { style ->
+        val document = parseMarkdown(source)
+        val runs = paragraphRuns(document.lines, colors.drawsQuotes)
+        val styles = drawnStyles(
+            source.length,
+            document.markdownStyles(source, runs, colors, bodySize, bodyLineHeight),
+            rewrites,
+            offsets,
+            colors,
+        ).map { style ->
             when (style) {
                 is MarkdownStyle.Span -> style.copy(start = shifted(style.start), end = shifted(style.end))
                 is MarkdownStyle.Paragraph -> style.copy(start = shifted(style.start), end = shifted(style.end))
@@ -136,7 +144,7 @@ class MarkdownOutputTransformation(
         // Same length as the newline each one replaces, so the marker rewrites below still run in
         // the source's own coordinates. A card's slot is a paragraph of its own, so a newline just
         // before one falls on a paragraph boundary too.
-        val quiet = quietNewlines(source, colors.drawsQuotes)
+        val quiet = quietNewlines(runs)
         (quiet + markNewlines(source, placed.marks) + blockNewlines(source, drawnDiagrams))
             .distinct()
             .forEach { replace(it, it + 1, QUIET_NEWLINE) }
@@ -248,22 +256,34 @@ fun markdownStyles(
     startsNote: Boolean = true,
 ): List<MarkdownStyle> {
     val document = parseMarkdown(source, startsNote)
+    val runs = paragraphRuns(document.lines, colors.drawsQuotes)
+    return document.markdownStyles(source, runs, colors, bodySize, bodyLineHeight, startsNote)
+}
+
+internal fun MarkdownDocument.markdownStyles(
+    source: CharSequence,
+    runs: List<ParagraphRun>,
+    colors: MarkdownColors,
+    bodySize: TextUnit = DefaultBodySize,
+    bodyLineHeight: TextUnit = DefaultLineHeight,
+    startsNote: Boolean = true,
+): List<MarkdownStyle> {
     val styles = mutableListOf<MarkdownStyle>()
-    paragraphRuns(document.lines, colors.drawsQuotes).forEach { run ->
+    runs.forEach { run ->
         styles += MarkdownStyle.Paragraph(
             run.key.style(bodySize, bodyLineHeight),
             run.first.start,
             minOf(run.last.end + 1, source.length),
         )
     }
-    document.lines.forEach { line -> styles += lineStyles(line, colors, bodySize) }
-    document.inline.forEach { span -> styles += emphasisStyle(span, colors) }
+    lines.forEach { line -> styles += lineStyles(line, colors, bodySize) }
+    inline.forEach { span -> styles += emphasisStyle(span, colors) }
     if (colors.tag.isSpecified) {
         inlineHashtags(source, startsNote).forEach {
             styles += MarkdownStyle.Span(SpanStyle(color = colors.tag), it.start, it.end)
         }
     }
-    styles += syntaxStyles(document, colors.syntax)
+    styles += syntaxStyles(this, colors.syntax)
     return styles.filter { it.end > it.start && it.end <= source.length }
 }
 
@@ -286,8 +306,19 @@ fun drawnStyles(
     startsNote: Boolean = true,
 ): List<MarkdownStyle> {
     val offsets = MarkerOffsets(rewrites)
-    val drawnLength = source.length + offsets.delta
-    return markdownStyles(source, colors, bodySize, bodyLineHeight, startsNote)
+    val styles = markdownStyles(source, colors, bodySize, bodyLineHeight, startsNote)
+    return drawnStyles(source.length, styles, rewrites, offsets, colors)
+}
+
+internal fun drawnStyles(
+    sourceLength: Int,
+    styles: List<MarkdownStyle>,
+    rewrites: List<MarkerRewrite>,
+    offsets: MarkerOffsets,
+    colors: MarkdownColors,
+): List<MarkdownStyle> {
+    val drawnLength = sourceLength + offsets.delta
+    return styles
         .map { style ->
             val start = offsets.map(style.start)
             val end = offsets.map(style.end)

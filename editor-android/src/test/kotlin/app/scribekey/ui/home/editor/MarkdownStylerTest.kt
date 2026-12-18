@@ -3,13 +3,19 @@ package app.scribekey.ui.home.editor
 import app.scribekey.markdown.editor.MarkdownColors
 import app.scribekey.markdown.editor.MarkdownStyle
 import app.scribekey.markdown.editor.drawnStyles
+import app.scribekey.markdown.editor.drawsQuotes
 import app.scribekey.markdown.editor.markdownStyles
+import app.scribekey.markdown.editor.paragraphRuns
 import app.scribekey.markdown.editor.quietNewlines
+import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.HEADING_LEVELS
 import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.parseMarkdown
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.em
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -231,5 +237,125 @@ class MarkdownStylerTest {
             .filter { it.style.fontSize.isEm }
         assertEquals(listOf(2 to 3), boxes.map { it.start to it.end })
         assertEquals(heading, boxes.single().style.color)
+    }
+
+    @Test
+    fun `leading blank lines stay separate from headings and lists but merge with plain text`() {
+        assertEquals(listOf("\n\n", "## Heading"), paragraphs("\n\n## Heading"))
+        assertEquals(listOf(1), quietNewlines("\n\n## Heading"))
+
+        assertEquals(listOf("\n\n", "- item"), paragraphs("\n\n- item"))
+        assertEquals(listOf(1), quietNewlines("\n\n- item"))
+
+        assertEquals(listOf("\n\nplain"), paragraphs("\n\nplain"))
+        assertTrue(quietNewlines("\n\nplain").isEmpty())
+    }
+
+    @Test
+    fun `blank lines under a heading stay in its block and consecutive same-level headings merge`() {
+        val withBlanks = "## Morning\n\n\nBody"
+        assertEquals(listOf("## Morning\n\n\n", "Body"), paragraphs(withBlanks))
+        assertEquals(listOf("## Morning\n\n".length), quietNewlines(withBlanks))
+
+        val consecutive = "## One\n## Two\n### Three"
+        assertEquals(listOf("## One\n## Two\n", "### Three"), paragraphs(consecutive))
+        assertTrue(quietNewlines(consecutive).isEmpty())
+    }
+
+    @Test
+    fun `adjacent blocks separated by blank lines merge only when their paragraph keys match`() {
+        assertEquals(listOf("- a\n\n- b"), paragraphs("- a\n\n- b"))
+        assertTrue(quietNewlines("- a\n\n- b").isEmpty())
+
+        assertEquals(listOf("- a\n\n", "1. b"), paragraphs("- a\n\n1. b"))
+        assertEquals(listOf("- a\n".length), quietNewlines("- a\n\n1. b"))
+    }
+
+    @Test
+    fun `mixed list indents take the widest indent in a block`() {
+        val mixed = "- bullet\n1. numbered\n- [ ] task\n- another"
+        val paragraph = styles(mixed).filterIsInstance<MarkdownStyle.Paragraph>().single()
+        assertEquals(1.75.em, paragraph.style.textIndent?.restLine)
+
+        val bulletAndNumber = "- bullet\n1. numbered\n- another"
+        val numberedParagraph = styles(bulletAndNumber).filterIsInstance<MarkdownStyle.Paragraph>().single()
+        assertEquals(1.15.em, numberedParagraph.style.textIndent?.restLine)
+
+        val equalBullets = "- first\n- second"
+        val bulletParagraph = styles(equalBullets).filterIsInstance<MarkdownStyle.Paragraph>().single()
+        assertEquals(0.62.em, bulletParagraph.style.textIndent?.restLine)
+    }
+
+    @Test
+    fun `quote indents apply only when quotes are drawn and take the widest quote`() {
+        val source = "> first\n  >> deeper\n> third"
+        val undrawn = styles(source).filterIsInstance<MarkdownStyle.Paragraph>().single()
+        assertNull(undrawn.style.textIndent)
+
+        val quoteColors = colors.copy(quote = Color.Green)
+        val drawn = markdownStyles(source, quoteColors).filterIsInstance<MarkdownStyle.Paragraph>().single()
+        assertEquals(2.5.em, drawn.style.textIndent?.restLine)
+    }
+
+    @Test
+    fun `quietNewlines from precomputed runs matches quietNewlines from source`() {
+        val samples = listOf(
+            "",
+            "\n\n## One\n\nbody\n\n- a\n- [ ] b\n\n1. c\n\n> quote\n\n```\nx\n```\n\nend",
+            "Intro.\n\n> quote one\n  >> nested\n\nAfter.",
+            "- one\n\n",
+        )
+        samples.forEach { source ->
+            for (quotes in listOf(false, true)) {
+                val runs = paragraphRuns(parseMarkdown(source).lines, quotes)
+                assertEquals(quietNewlines(source, quotes), quietNewlines(runs))
+            }
+        }
+    }
+
+    @Test
+    fun `precomputed document and runs produce identical markdownStyles and drawnStyles`() {
+        val source = "\n## Heading\n\n- **bold** #tag\n- [x] done\n\n> quoted"
+        val richColors = colors.copy(tag = Color.Magenta, quote = Color.Green)
+        val document = parseMarkdown(source)
+        val runs = paragraphRuns(document.lines, richColors.drawsQuotes)
+        val precomputedStyles = document.markdownStyles(source, runs, richColors)
+        assertEquals(markdownStyles(source, richColors), precomputedStyles)
+
+        val rewrites = markerRewrites(source, SourceRange(0), quotes = richColors.drawsQuotes)
+        val offsets = MarkerOffsets(rewrites)
+        assertEquals(
+            drawnStyles(source, rewrites, richColors),
+            drawnStyles(source.length, precomputedStyles, rewrites, offsets, richColors),
+        )
+    }
+
+    @Test
+    fun `paragraphRuns scales linearly on a 2000-line continuous list`() {
+        val smallLines = parseMarkdown((1..200).joinToString("\n") { "- item $it" }).lines
+        val largeLines = parseMarkdown((1..2000).joinToString("\n") { "- item $it" }).lines
+
+        val runs = paragraphRuns(largeLines)
+        assertEquals(1, runs.size)
+        assertEquals(largeLines.first(), runs.single().first)
+        assertEquals(largeLines.last(), runs.single().last)
+        assertEquals(0.62.em, runs.single().key.listIndent)
+
+        repeat(20) {
+            paragraphRuns(smallLines)
+            paragraphRuns(largeLines)
+        }
+
+        val iterations = 50
+        val smallStart = System.nanoTime()
+        repeat(iterations) { paragraphRuns(smallLines) }
+        val smallElapsed = (System.nanoTime() - smallStart).coerceAtLeast(1L)
+
+        val largeStart = System.nanoTime()
+        repeat(iterations) { paragraphRuns(largeLines) }
+        val largeElapsed = System.nanoTime() - largeStart
+
+        val ratio = largeElapsed.toDouble() / smallElapsed.toDouble()
+        assertTrue("Expected linear scaling for 10x input, but ratio was $ratio", ratio < 40.0)
     }
 }
