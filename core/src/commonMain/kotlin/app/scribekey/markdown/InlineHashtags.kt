@@ -36,8 +36,11 @@ private const val TAG_OPENERS = "(*~"
 fun inlineHashtags(source: CharSequence, startsNote: Boolean = true): List<InlineHashtag> {
     if ('#' !in source) return emptyList()
     val document = parseMarkdown(source, startsNote)
-    val codeLines = document.lines.filter { it.kind == BlockKind.Code }
-    val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
+    val frontmatterEnd = document.frontmatter?.end ?: 0
+    val codeExclusion = CodeExclusionCursor(
+        codeLines = document.lines.filter { it.kind == BlockKind.Code },
+        codeSpans = document.inline.filter { it.emphasis == Emphasis.Code },
+    )
     return HASHTAG.findAll(source).mapNotNull { match ->
         val start = match.range.first
         val tag = match.groupValues[1].trimEnd('-', '/')
@@ -46,11 +49,26 @@ fun inlineHashtags(source: CharSequence, startsNote: Boolean = true): List<Inlin
         val accepted = (opening == 0 || PhoneUnicode.isWhitespace(source[opening - 1])) &&
             tag.length <= MAX_TAG_LENGTH &&
             !tag.all { PhoneUnicode.isDecimalDigit(it.code) } &&
-            start >= (document.frontmatter?.end ?: 0) &&
-            codeLines.none { start >= it.start && start <= it.end } &&
-            codeSpans.none { start >= it.start && start < it.end }
+            start >= frontmatterEnd &&
+            !codeExclusion.contains(start)
         if (accepted) InlineHashtag(start, start + 1 + tag.length, tag) else null
     }.toList()
+}
+
+private class CodeExclusionCursor(
+    private val codeLines: List<MarkdownLine>,
+    private val codeSpans: List<InlineSpan>,
+) {
+    private var lineIndex = 0
+    private var spanIndex = 0
+
+    fun contains(offset: Int): Boolean {
+        while (lineIndex < codeLines.size && codeLines[lineIndex].end < offset) lineIndex++
+        while (spanIndex < codeSpans.size && codeSpans[spanIndex].end <= offset) spanIndex++
+        val inCodeLine = lineIndex < codeLines.size && offset >= codeLines[lineIndex].start
+        val inCodeSpan = spanIndex < codeSpans.size && offset >= codeSpans[spanIndex].start
+        return inCodeLine || inCodeSpan
+    }
 }
 
 /** Tags in [after] that [before] does not have, ignoring case, in first-seen order and spelling. */

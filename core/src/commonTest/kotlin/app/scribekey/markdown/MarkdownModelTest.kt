@@ -1,8 +1,9 @@
 package app.scribekey.markdown
 
+import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.test.Test
+import kotlin.time.measureTime
 
 /**
  * The parser is shared by the renderer and the toolbar, so every offset it returns is used both to
@@ -204,5 +205,141 @@ class MarkdownModelTest {
     fun `highlight and strikethrough are recognised`() {
         val document = parseMarkdown("==marked== and ~~gone~~")
         assertEquals(listOf(Emphasis.Highlight, Emphasis.Strikethrough), document.inline.map { it.emphasis })
+    }
+
+    @Test
+    fun `bold wrapping multiple code spans keeps the outer bold and every code span`() {
+        val source = "**a `b` c `d` e**"
+        assertEquals(
+            listOf(Emphasis.Bold to source, Emphasis.Code to "`b`", Emphasis.Code to "`d`"),
+            parseMarkdown(source).inline.map { it.emphasis to source.substring(it.start, it.end) },
+        )
+    }
+
+    @Test
+    fun `crossed and adjacent delimiters preserve pattern precedence and non-overlap`() {
+        val cases = listOf(
+            "**a ==b** c==" to listOf(Emphasis.Bold to "**a ==b**"),
+            "==a ~~b== c~~" to listOf(Emphasis.Highlight to "==a ~~b=="),
+            "~~a _b~~ c_" to listOf(Emphasis.Strikethrough to "~~a _b~~"),
+            "**a _b** c_" to listOf(Emphasis.Bold to "**a _b**"),
+            "**a**==b==~~c~~_d_" to listOf(
+                Emphasis.Bold to "**a**",
+                Emphasis.Highlight to "==b==",
+                Emphasis.Strikethrough to "~~c~~",
+                Emphasis.Italic to "_d_",
+            ),
+            "**a**`b`**c**" to listOf(
+                Emphasis.Bold to "**a**",
+                Emphasis.Code to "`b`",
+                Emphasis.Bold to "**c**",
+            ),
+            "**a `b` c**`d`" to listOf(
+                Emphasis.Bold to "**a `b` c**",
+                Emphasis.Code to "`b`",
+                Emphasis.Code to "`d`",
+            ),
+        )
+        cases.forEach { (source, expected) ->
+            assertEquals(
+                expected,
+                parseMarkdown(source).inline.map { it.emphasis to source.substring(it.start, it.end) },
+                source,
+            )
+        }
+    }
+
+    @Test
+    fun `dense document with frontmatter fences crossed spans and huge paragraph matches quadratic reference`() {
+        val hugeLine = (1..80).joinToString(" ") { index ->
+            when (index % 5) {
+                0 -> "**bold $index `code$index` end**"
+                1 -> "==mark $index== ~~strike $index~~"
+                2 -> "**cross ==$index** tail=="
+                3 -> "_italic ${index}_ `lit$index`"
+                else -> "~~del _$index~~ tail_"
+            }
+        }
+        val source = buildString {
+            append("---\ntitle: **not bold** `not code`\ntags: [one, two]\n---\n")
+            repeat(20) { block ->
+                append("Line $block **b$block** ==h$block== ~~s$block~~ _i${block}_ `c$block`\n")
+                append("```kotlin\nval **ignored$block** = `ignored`\nval _also_ = ==no==\n```\n")
+            }
+            append(hugeLine)
+        }
+        val document = parseMarkdown(source)
+        val expected = referenceParseInline(source, document.lines, document.frontmatter?.end ?: 0)
+        assertEquals(expected, document.inline)
+    }
+
+    @Test
+    fun `parseMarkdown scales linearly on large formatted documents`() {
+        val small = syntheticFormattedDocument(blocks = 60)
+        val large = syntheticFormattedDocument(blocks = 240)
+        assertTrue(large.length >= 20_000, "Expected >= 20,000 chars, got ${large.length}")
+
+        // Warm up JIT / regex tables before timing.
+        val smallDoc = parseMarkdown(StringBuilder(small))
+        val largeDoc = parseMarkdown(StringBuilder(large))
+        assertTrue(largeDoc.inline.size >= smallDoc.inline.size * 3)
+        assertTrue(largeDoc.inline.zipWithNext().all { (a, b) -> a.start <= b.start })
+
+        val runs = 5
+        val smallTime = measureTime { repeat(runs) { parseMarkdown(StringBuilder(small)) } }
+        val largeTime = measureTime { repeat(runs) { parseMarkdown(StringBuilder(large)) } }
+
+        // 4x larger document should scale roughly linearly (~4x), never quadratically (~16x).
+        val ratio = largeTime.inWholeNanoseconds.toDouble() /
+            smallTime.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
+        assertTrue(
+            ratio < 10.0,
+            "Expected linear scaling (< 10x for 4x input), got ${ratio}x ($smallTime vs $largeTime)",
+        )
+    }
+
+    private fun syntheticFormattedDocument(blocks: Int): String = buildString {
+        append("---\ntitle: Benchmark\n---\n")
+        repeat(blocks) { index ->
+            append("Speaker $index: **bold $index `code$index` end** ")
+            append("==mark$index== ~~del$index~~ _it${index}_ #tag$index\n")
+            append("```\nval x$index = **not_bold** #ignored$index\n```\n")
+        }
+    }
+
+    private fun referenceParseInline(
+        source: CharSequence,
+        lines: List<MarkdownLine>,
+        frontmatterEnd: Int,
+    ): List<InlineSpan> {
+        val codeLines = lines.filter { it.kind == BlockKind.Code }
+        val accepted = mutableListOf<InlineSpan>()
+        var searched = source
+        val patterns: List<Pair<Emphasis, (CharSequence) -> List<IntRange>>> = listOf(
+            Emphasis.Code to { text -> Regex("""`([^`\n]+)`""").findAll(text).map { it.range }.toList() },
+            Emphasis.Bold to { text -> Regex("""\*\*([^*\n]+)\*\*""").findAll(text).map { it.range }.toList() },
+            Emphasis.Highlight to { text -> Regex("""==([^=\n]+)==""").findAll(text).map { it.range }.toList() },
+            Emphasis.Strikethrough to { text -> Regex("""~~([^~\n]+)~~""").findAll(text).map { it.range }.toList() },
+            Emphasis.Italic to ::findItalic,
+        )
+        patterns.forEach { (emphasis, find) ->
+            find(searched).forEach { range ->
+                val span = InlineSpan(
+                    start = range.first,
+                    end = range.last + 1,
+                    markerLength = emphasis.marker.length,
+                    emphasis = emphasis,
+                )
+                val insideFence = span.start < frontmatterEnd ||
+                    codeLines.any { span.start >= it.start && span.start <= it.end }
+                val overlaps = accepted.any {
+                    span.start < it.end && it.start < span.end &&
+                        !(it.emphasis == Emphasis.Code && span.start <= it.start && it.end <= span.end)
+                }
+                if (!insideFence && !overlaps) accepted += span
+            }
+            if (emphasis == Emphasis.Code && accepted.isNotEmpty()) searched = withCodeBlanked(source, accepted)
+        }
+        return accepted.sortedBy { it.start }
     }
 }
