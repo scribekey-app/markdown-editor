@@ -47,4 +47,47 @@ class PasteAsLinkTest {
         assertNull(pasteAsLink("run `the code` now", SourceRange(5, 8), url), "inside a code span")
         assertNull(pasteAsLink("```\nthe code\n```", SourceRange(4, 7), url), "inside a code block")
     }
+
+    @Test
+    fun `linkAt finds the enclosing link across its label address and boundaries`() {
+        val source = "see [the docs]($url) and [more](https://example.com)"
+        val expected = LinkSpan(start = 4, end = 4 + "[the docs]($url)".length, text = "the docs", url = url)
+        assertEquals(expected, linkAt(source, SourceRange(4)), "at opening bracket")
+        assertEquals(expected, linkAt(source, SourceRange(8)), "inside label")
+        assertEquals(expected, linkAt(source, SourceRange(20)), "inside url")
+        assertEquals(expected, linkAt(source, SourceRange(expected.end)), "at closing paren")
+        assertEquals(expected, linkAt(source, SourceRange(5, 13)), "selection inside label")
+        assertNull(linkAt(source, SourceRange(3)), "before link")
+        assertNull(linkAt(source, SourceRange(expected.end + 1)), "between links")
+        assertNull(linkAt(source, SourceRange(0, 10)), "selection crossing outside link")
+        val second = linkAt(source, SourceRange(source.indexOf("more") + 1))
+        assertEquals("more", second?.text)
+        assertEquals("https://example.com", second?.url)
+    }
+
+    @Test
+    fun `linkAt ignores links in code spans code blocks frontmatter and multi-line selections`() {
+        val inCodeSpan = "run `[label]($url)` now"
+        assertNull(linkAt(inCodeSpan, SourceRange(inCodeSpan.indexOf("label") + 1)), "inside inline code")
+
+        val afterCodeSpan = "`[fake](https://a.b)` and [real]($url)"
+        assertNull(linkAt(afterCodeSpan, SourceRange(3)), "fake link in inline code")
+        assertEquals("real", linkAt(afterCodeSpan, SourceRange(afterCodeSpan.indexOf("real") + 1))?.text)
+
+        val codeInLabel = "see [`code`]($url) now"
+        assertEquals("`code`", linkAt(codeInLabel, SourceRange(codeInLabel.indexOf("code") + 1))?.text)
+
+        val inCodeBlock = "```\n[label]($url)\n```"
+        assertNull(linkAt(inCodeBlock, SourceRange(inCodeBlock.indexOf("label") + 1)), "inside fenced code block")
+
+        val inFrontmatter = "---\ntitle: [label]($url)\n---\n[body]($url)"
+        assertNull(linkAt(inFrontmatter, SourceRange(inFrontmatter.indexOf("label") + 1)), "inside frontmatter")
+        assertEquals("body", linkAt(inFrontmatter, SourceRange(inFrontmatter.indexOf("body") + 1))?.text)
+
+        val multiLine = "[one]($url)\n[two]($url)"
+        assertNull(linkAt(multiLine, SourceRange(2, multiLine.length - 2)), "multi-line selection")
+
+        val nestedOpen = "note [draft [label]($url)"
+        assertEquals("label", linkAt(nestedOpen, SourceRange(nestedOpen.indexOf("label") + 1))?.text)
+    }
 }
