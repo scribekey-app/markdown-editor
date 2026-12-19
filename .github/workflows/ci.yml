@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Cancel superseded runs on pull requests and non-main branches.
+# Main is excluded because its runs are the post-merge verification record.
+concurrency:
+  group: ci-${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  jvm-android:
+    runs-on: unraid-builders
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # JDK 21 and Android SDK 37.1 are preinstalled on the unraid-builders runner image.
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          dependency-graph: disabled
+
+      - name: Run JVM and Android unit tests
+        run: |
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew :core:jvmTest :editor-android:testDebugUnitTest \
+            --init-script gradle/mirrors-first.init.gradle.kts \
+            --continue --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseG1GC -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs=-Xmx2g --max-workers=2
+
+      - name: Upload failed test reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: jvm-android-test-reports
+          path: |
+            core/build/test-results/
+            core/build/reports/tests/
+            editor-android/build/test-results/
+            editor-android/build/reports/tests/
+          retention-days: 3
+          if-no-files-found: ignore
+
+  native:
+    runs-on: unraid-native
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          dependency-graph: disabled
+
+      # linuxX64Test runs commonTest as a Linux executable; Apple test sources compile to klibs
+      # here while :core:macosArm64Test runs locally on macOS hardware.
+      - name: Run Linux/Native tests and compile Apple tests
+        run: |
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew :core:linuxX64Test \
+            :core:compileTestKotlinMacosArm64 \
+            :core:compileTestKotlinIosArm64 \
+            :core:compileTestKotlinIosSimulatorArm64 \
+            --init-script gradle/mirrors-first.init.gradle.kts \
+            --continue --no-configuration-cache \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:+UseG1GC -Dfile.encoding=UTF-8" \
+            -Pkotlin.daemon.jvmargs=-Xmx2g --max-workers=2
+
+      - name: Upload failed test reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: native-test-reports
+          path: |
+            core/build/test-results/
+            core/build/reports/tests/
+          retention-days: 3
+          if-no-files-found: ignore
