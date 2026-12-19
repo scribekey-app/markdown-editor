@@ -12,6 +12,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.parseMarkdown
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
 fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
@@ -52,26 +53,35 @@ fun markdownPresentation(
     colors: MarkdownColors,
     startsNote: Boolean = true,
 ): AnnotatedString {
+    val raw = source.text
+    val document = parseMarkdown(raw, startsNote)
     val rewrites = markerRewrites(
-        source,
+        raw,
+        document,
         SourceRange(0),
         editing = false,
-        startsNote = startsNote,
         quotes = colors.drawsQuotes,
     )
     val offsets = MarkerOffsets(rewrites)
-    val styles = drawnStyles(source.text, rewrites, colors, startsNote = startsNote)
+    val runs = paragraphRuns(document.lines, colors.drawsQuotes)
+    val styles = drawnStyles(
+        raw.length,
+        document.markdownStyles(raw, runs, colors, startsNote = startsNote),
+        rewrites,
+        offsets,
+        colors,
+    )
     val text = if (rewrites.isEmpty()) {
-        source.text
+        raw
     } else {
-        buildString((source.text.length + offsets.delta).coerceAtLeast(0)) {
+        buildString((raw.length + offsets.delta).coerceAtLeast(0)) {
             var cursor = 0
             rewrites.forEach { rewrite ->
-                append(source.text, cursor, rewrite.start)
+                append(raw, cursor, rewrite.start)
                 append(rewrite.replacement)
                 cursor = rewrite.end
             }
-            append(source.text, cursor, source.text.length)
+            append(raw, cursor, raw.length)
         }
     }
     return buildAnnotatedString {

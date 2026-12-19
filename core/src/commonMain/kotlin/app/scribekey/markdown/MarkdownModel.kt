@@ -345,27 +345,82 @@ private fun indentOf(source: CharSequence, start: Int, end: Int): Int {
  */
 private fun parseInline(source: CharSequence, lines: List<MarkdownLine>, frontmatterEnd: Int = 0): List<InlineSpan> {
     val codeLines = lines.filter { it.kind == BlockKind.Code }
-    val accepted = mutableListOf<InlineSpan>()
+    var codeSpans: List<InlineSpan> = emptyList()
+    var nonCodeSpans: List<InlineSpan> = emptyList()
     var searched = source
     INLINE_PATTERNS.forEach { (emphasis, find) ->
+        val sweep = InlineSweep(codeLines, codeSpans, nonCodeSpans)
+        val passAccepted = mutableListOf<InlineSpan>()
+        val markerLength = emphasis.marker.length
         find(searched).forEach { range ->
-            val span = InlineSpan(
-                start = range.first,
-                end = range.last + 1,
-                markerLength = emphasis.marker.length,
-                emphasis = emphasis,
-            )
-            val insideFence = span.start < frontmatterEnd ||
-                codeLines.any { span.start >= it.start && span.start <= it.end }
-            val overlaps = accepted.any {
-                span.start < it.end && it.start < span.end &&
-                    !(it.emphasis == Emphasis.Code && span.start <= it.start && it.end <= span.end)
+            val start = range.first
+            val end = range.last + 1
+            val insideFence = start < frontmatterEnd || sweep.isInsideFence(start)
+            val overlaps = !insideFence && emphasis != Emphasis.Code && sweep.overlapsAccepted(start, end)
+            if (!insideFence && !overlaps) {
+                passAccepted += InlineSpan(start = start, end = end, markerLength = markerLength, emphasis = emphasis)
             }
-            if (!insideFence && !overlaps) accepted += span
         }
-        if (emphasis == Emphasis.Code && accepted.isNotEmpty()) searched = withCodeBlanked(source, accepted)
+        if (emphasis == Emphasis.Code) {
+            codeSpans = passAccepted
+            if (codeSpans.isNotEmpty()) searched = withCodeBlanked(source, codeSpans)
+        } else if (passAccepted.isNotEmpty()) {
+            nonCodeSpans = InlineSweep.mergeSorted(nonCodeSpans, passAccepted)
+        }
     }
-    return accepted.sortedBy { it.start }
+    return InlineSweep.mergeSorted(codeSpans, nonCodeSpans)
+}
+
+/**
+ * Advancing two-pointer cursors over sorted, disjoint fence lines, code spans, and accepted
+ * non-code spans so each pattern pass in [parseInline] runs in linear time.
+ */
+private class InlineSweep(
+    private val codeLines: List<MarkdownLine>,
+    private val codeSpans: List<InlineSpan>,
+    private val nonCodeSpans: List<InlineSpan>,
+) {
+    private var codeLineIndex = 0
+    private var codeSpanIndex = 0
+    private var nonCodeIndex = 0
+
+    fun isInsideFence(start: Int): Boolean {
+        while (codeLineIndex < codeLines.size && codeLines[codeLineIndex].end < start) codeLineIndex++
+        return codeLineIndex < codeLines.size && start >= codeLines[codeLineIndex].start
+    }
+
+    fun overlapsAccepted(start: Int, end: Int): Boolean =
+        overlapsNonCode(start, end) || partiallyOverlapsCode(start, end)
+
+    private fun overlapsNonCode(start: Int, end: Int): Boolean {
+        while (nonCodeIndex < nonCodeSpans.size && nonCodeSpans[nonCodeIndex].end <= start) nonCodeIndex++
+        return nonCodeIndex < nonCodeSpans.size && nonCodeSpans[nonCodeIndex].start < end
+    }
+
+    private fun partiallyOverlapsCode(start: Int, end: Int): Boolean {
+        while (codeSpanIndex < codeSpans.size && codeSpans[codeSpanIndex].end <= start) codeSpanIndex++
+        if (codeSpanIndex < codeSpans.size && codeSpans[codeSpanIndex].start < start) return true
+        while (codeSpanIndex < codeSpans.size && codeSpans[codeSpanIndex].end <= end) codeSpanIndex++
+        return codeSpanIndex < codeSpans.size && codeSpans[codeSpanIndex].start < end
+    }
+
+    companion object {
+        fun mergeSorted(first: List<InlineSpan>, second: List<InlineSpan>): List<InlineSpan> = when {
+            first.isEmpty() -> second
+            second.isEmpty() -> first
+            else -> {
+                val merged = ArrayList<InlineSpan>(first.size + second.size)
+                var i = 0
+                var j = 0
+                while (i < first.size && j < second.size) {
+                    if (first[i].start <= second[j].start) merged += first[i++] else merged += second[j++]
+                }
+                while (i < first.size) merged += first[i++]
+                while (j < second.size) merged += second[j++]
+                merged
+            }
+        }
+    }
 }
 
 /** The marker text a block kind is written with. */
