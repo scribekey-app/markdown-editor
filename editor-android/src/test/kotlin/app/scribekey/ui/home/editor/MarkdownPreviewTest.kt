@@ -157,4 +157,74 @@ class MarkdownPreviewTest {
         assertEquals(4, bold.start)
         assertEquals(8, bold.end)
     }
+
+    private fun referenceReadOnlyText(source: String, colors: MarkdownColors): String {
+        val rewrites = markerRewrites(
+            source = source,
+            selection = SourceRange(0),
+            editing = false,
+            quotes = colors.quote != Color.Unspecified,
+        )
+        var text = source
+        rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
+        return text
+    }
+
+    @Test
+    fun `read only presentation preserves plain text when there are no rewrites`() {
+        val colors = previewColors()
+        listOf("", "Plain text with no markdown syntax.", "Line one\nLine two\n1. numbered item").forEach { source ->
+            assertTrue(markerRewrites(source, SourceRange(0), editing = false).isEmpty())
+            val shown = markdownPresentation(androidx.compose.ui.text.AnnotatedString(source), colors)
+            assertEquals(source, shown.text)
+        }
+    }
+
+    @Test
+    fun `read only presentation matches reference output for adjacent nested delimiters and EOF code fences`() {
+        val colors = previewColors().copy(quote = Color.Gray)
+        val cases = listOf(
+            "## **bold heading**",
+            "- _italic bullet_\n- [x] ~~done task~~",
+            "**_nested bold italic_** and **a****b**",
+            "> **quoted** _line_\n> second",
+            "Before\n```kotlin\nval x = 1\n```",
+            "```\n```",
+        )
+        cases.forEach { source ->
+            val expected = referenceReadOnlyText(source, colors)
+            val shown = markdownPresentation(androidx.compose.ui.text.AnnotatedString(source), colors)
+            assertEquals("mismatch for: $source", expected, shown.text)
+            shown.spanStyles.forEach { span ->
+                assertTrue(span.start >= 0 && span.end <= shown.text.length && span.end > span.start)
+            }
+            shown.paragraphStyles.forEach { para ->
+                assertTrue(para.start >= 0 && para.end <= shown.text.length && para.end >= para.start)
+            }
+        }
+    }
+
+    @Test
+    fun `read only presentation scales cleanly and matches reference on a large multi-block note`() {
+        val colors = previewColors().copy(quote = Color.Gray)
+        val block = "## Standup Notes\n" +
+            "- [ ] Review **bold** and _italic_ and ==highlighted== items\n" +
+            "- [x] Ship ~~old~~ `code` fix\n" +
+            "> **Speaker:** Keep _nested_ **delimiters** aligned\n" +
+            "```kotlin\nval result = compute()\n```\n\n"
+        val source = buildString {
+            repeat(250) { append(block) }
+        }
+        val expected = referenceReadOnlyText(source, colors)
+        val annotated = androidx.compose.ui.text.AnnotatedString.Builder(source).apply {
+            val matchIndex = source.indexOf("compute()")
+            addStyle(androidx.compose.ui.text.SpanStyle(color = Color.Red), matchIndex, matchIndex + "compute()".length)
+        }.toAnnotatedString()
+
+        val shown = markdownPresentation(annotated, colors)
+
+        assertEquals(expected, shown.text)
+        val searchSpan = shown.spanStyles.single { it.item.color == Color.Red }
+        assertEquals("compute()", shown.text.substring(searchSpan.start, searchSpan.end))
+    }
 }

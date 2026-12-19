@@ -61,8 +61,19 @@ fun markdownPresentation(
     )
     val offsets = MarkerOffsets(rewrites)
     val styles = drawnStyles(source.text, rewrites, colors, startsNote = startsNote)
-    var text = source.text
-    rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
+    val text = if (rewrites.isEmpty()) {
+        source.text
+    } else {
+        buildString((source.text.length + offsets.delta).coerceAtLeast(0)) {
+            var cursor = 0
+            rewrites.forEach { rewrite ->
+                append(source.text, cursor, rewrite.start)
+                append(rewrite.replacement)
+                cursor = rewrite.end
+            }
+            append(source.text, cursor, source.text.length)
+        }
+    }
     return buildAnnotatedString {
         append(text)
         styles.forEach { style ->
