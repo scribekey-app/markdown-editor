@@ -71,8 +71,19 @@ fun markdownPresentation(
         offsets,
         colors,
     )
-    var text = raw
-    rewrites.asReversed().forEach { text = text.replaceRange(it.start, it.end, it.replacement) }
+    val text = if (rewrites.isEmpty()) {
+        raw
+    } else {
+        buildString((raw.length + offsets.delta).coerceAtLeast(0)) {
+            var cursor = 0
+            rewrites.forEach { rewrite ->
+                append(raw, cursor, rewrite.start)
+                append(rewrite.replacement)
+                cursor = rewrite.end
+            }
+            append(raw, cursor, raw.length)
+        }
+    }
     return buildAnnotatedString {
         append(text)
         styles.forEach { style ->
