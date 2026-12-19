@@ -196,6 +196,7 @@ data class ActiveFormats(
     val task: Boolean = false,
     val codeBlock: Boolean = false,
     val quote: Boolean = false,
+    val link: Boolean = false,
 )
 
 /**
@@ -226,6 +227,7 @@ fun activeFormats(source: CharSequence, selection: SourceRange): ActiveFormats {
         task = lines.all { it.kind == BlockKind.Task },
         codeBlock = lines.all { it.kind == BlockKind.Code },
         quote = lines.all { it.kind == BlockKind.Quote },
+        link = linkAt(source, selection, document) != null,
     )
 }
 

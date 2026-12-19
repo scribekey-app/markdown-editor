@@ -102,4 +102,30 @@ class EmphasisEditsTest {
             apply("", insertLink(SourceRange(0), "", "https://scribekey.app")),
         )
     }
+
+    @Test
+    fun `updating a link replaces the entire enclosing span without nesting`() {
+        val source = "see [old docs](https://old.example) here"
+        val link = linkAt(source, SourceRange(8))!!
+        val edit = updateLink(link, "new docs", "https://new.example")
+        assertEquals("see [new docs](https://new.example) here", apply(source, edit))
+        assertEquals(SourceRange(4 + "[new docs](https://new.example)".length), edit.selection)
+    }
+
+    @Test
+    fun `updating a link with blank text falls back to the address`() {
+        val source = "see [old docs](https://old.example) here"
+        val link = linkAt(source, SourceRange(8))!!
+        val edit = updateLink(link, "   ", "https://new.example")
+        assertEquals("see [https://new.example](https://new.example) here", apply(source, edit))
+    }
+
+    @Test
+    fun `removing a link restores its plain label and leaves surrounding text intact`() {
+        val source = "see [the docs](https://scribekey.app) here"
+        val link = linkAt(source, SourceRange(9))!!
+        val edit = removeLink(link)
+        assertEquals("see the docs here", apply(source, edit))
+        assertEquals(SourceRange(4 + "the docs".length), edit.selection)
+    }
 }

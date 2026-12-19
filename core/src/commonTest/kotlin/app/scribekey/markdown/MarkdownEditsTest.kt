@@ -116,6 +116,16 @@ class MarkdownEditsTest {
     }
 
     @Test
+    fun `active formats report link inside a markdown link and stay off outside or in code`() {
+        val source = "see [label](https://example.com) and `[code](https://example.com)`"
+        assertTrue(activeFormats(source, SourceRange(7)).link)
+        assertTrue(FormatAction.Link.isActive(activeFormats(source, SourceRange(7))))
+        assertTrue(!activeFormats(source, SourceRange(1)).link)
+        assertTrue(!activeFormats(source, SourceRange(source.indexOf("code") + 1)).link)
+        assertTrue(!activeFormats("```\n[label](https://example.com)\n```", SourceRange(7)).link)
+    }
+
+    @Test
     fun `applying then reversing every block control restores the source`() {
         val source = "alpha\nbeta"
         val selection = SourceRange(0, source.length)

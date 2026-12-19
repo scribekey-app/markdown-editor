@@ -27,26 +27,110 @@ private fun isWebAddress(text: String): Boolean {
     return text.length > scheme.length && text.none { PhoneUnicode.isWhitespace(it) }
 }
 
+/**
+ * One inline markdown link `[text](url)` on a single line, in source coordinates.
+ *
+ * @param start index of the opening `[`.
+ * @param end index past the closing `)`.
+ * @param text the visible label between `[` and `]`.
+ * @param url the destination between `(` and `)`.
+ */
+data class LinkSpan(
+    val start: Int,
+    val end: Int,
+    val text: String,
+    val url: String,
+)
+
+/**
+ * The markdown link enclosing [selection], or null when the selection is outside any link, spans
+ * multiple lines, or sits inside a code block, YAML frontmatter, or inline code run.
+ *
+ * Only the lines [selection] touches are parsed ([parseMarkdownLines]), so per-keystroke checks
+ * stay fast on long transcripts.
+ */
+fun linkAt(source: CharSequence, selection: SourceRange): LinkSpan? {
+    val document = parseMarkdownLines(source, selection.min, selection.max)
+    return linkAt(source, selection, document)
+}
+
+internal fun linkAt(source: CharSequence, selection: SourceRange, document: MarkdownDocument): LinkSpan? {
+    val line = document.linesIn(selection.min, selection.max)
+        .singleOrNull()
+        ?.takeIf { selection.min >= 0 && selection.max <= source.length }
+        ?.takeUnless { it.kind == BlockKind.Code || it.start < (document.frontmatter?.end ?: 0) }
+        ?: return null
+    val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
+    return linksOn(source, line, codeSpans).firstOrNull { span ->
+        selection.min >= span.start && selection.max <= span.end
+    }
+}
+
 private fun touchesLinkOrCode(source: String, selection: SourceRange): Boolean {
     val document = parseMarkdown(source)
     val line = document.lineAt(selection.min)
+    val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
     fun overlaps(start: Int, end: Int) = selection.min < end && selection.max > start
     return line.kind == BlockKind.Code ||
-        document.inline.any { it.emphasis == Emphasis.Code && overlaps(it.start, it.end) } ||
-        linksOn(source, line).any { overlaps(it.first, it.last + 1) }
+        codeSpans.any { overlaps(it.start, it.end) } ||
+        linksOn(source, line, codeSpans).any { overlaps(it.start, it.end) }
 }
 
-/** Every `[text](address)` on [line], read as `\[[^\]]*]\([^)]*\)` without a regex. */
-private fun linksOn(source: String, line: MarkdownLine): List<IntRange> {
-    val links = mutableListOf<IntRange>()
+/**
+ * Every `[text](address)` on [line], read without a regex, skipping any candidate whose delimiter
+ * falls inside one of [codeSpans].
+ */
+private fun linksOn(
+    source: CharSequence,
+    line: MarkdownLine,
+    codeSpans: List<InlineSpan> = emptyList(),
+): List<LinkSpan> {
+    val links = mutableListOf<LinkSpan>()
     var at = line.start
     while (at < line.end) {
         val open = source.indexOf('[', at).takeIf { it in at until line.end } ?: break
-        val close = source.indexOf(']', open).takeIf { it in open until line.end }
-        val paren = close?.plus(1)?.takeIf { it < line.end && source[it] == '(' }
-        val end = paren?.let { start -> source.indexOf(')', start).takeIf { it in start until line.end } }
-        if (end != null) links += open..end
-        at = (end ?: open) + 1
+        val span = if (codeSpans.containsOffset(open)) null else scanLinkFrom(source, open, line.end, codeSpans)
+        if (span != null) {
+            links += span
+            at = span.end
+        } else {
+            at = open + 1
+        }
     }
     return links
 }
+
+private fun scanLinkFrom(
+    source: CharSequence,
+    open: Int,
+    lineEnd: Int,
+    codeSpans: List<InlineSpan>,
+): LinkSpan? {
+    val close = source.indexOf(']', open + 1)
+        .takeIf { it in (open + 1) until lineEnd }
+        ?.takeUnless { closeIndex ->
+            val nestedOpen = source.indexOf('[', open + 1)
+            nestedOpen in (open + 1) until closeIndex && !codeSpans.containsOffset(nestedOpen)
+        }
+    val paren = close?.plus(1)?.takeIf { it < lineEnd && source[it] == '(' }
+    val end = paren?.let { start -> source.indexOf(')', start + 1).takeIf { it in (start + 1) until lineEnd } }
+    val delimitersClear = close != null &&
+        paren != null &&
+        end != null &&
+        !codeSpans.containsOffset(close) &&
+        !codeSpans.containsOffset(paren) &&
+        !codeSpans.containsOffset(end)
+    return if (delimitersClear) {
+        LinkSpan(
+            start = open,
+            end = end + 1,
+            text = source.subSequence(open + 1, close).toString(),
+            url = source.subSequence(paren + 1, end).toString(),
+        )
+    } else {
+        null
+    }
+}
+
+private fun List<InlineSpan>.containsOffset(offset: Int): Boolean =
+    any { offset in it.start until it.end }
