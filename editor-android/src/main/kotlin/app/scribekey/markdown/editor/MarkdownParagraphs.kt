@@ -146,8 +146,10 @@ private fun listIndent(line: MarkdownLine, quotes: Boolean): TextUnit? = when (l
  * Keeping it also keeps the text line tappable to its end: on a paragraph's last line, a tap past
  * the text resolves to the paragraph's end, which is where the next paragraph begins.
  */
-internal fun quietNewlines(source: CharSequence, quotes: Boolean = false): List<Int> =
-    paragraphRuns(parseMarkdown(source).lines, quotes)
-        .dropLast(1)
+internal fun quietNewlines(runs: List<ParagraphRun>): List<Int> =
+    runs.dropLast(1)
         .filter { it.last.isBlank }
         .map { it.last.end }
+
+internal fun quietNewlines(source: CharSequence, quotes: Boolean = false): List<Int> =
+    quietNewlines(paragraphRuns(parseMarkdown(source).lines, quotes))
