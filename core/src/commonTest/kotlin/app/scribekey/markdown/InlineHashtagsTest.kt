@@ -1,7 +1,9 @@
 package app.scribekey.markdown
 
-import kotlin.test.assertEquals
 import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import kotlin.time.measureTime
 
 class InlineHashtagsTest {
 
@@ -169,5 +171,52 @@ class InlineHashtagsTest {
     @Test
     fun `duplicate added tags collapse to the first spelling`() {
         assertEquals(listOf("Idea"), addedInlineTags("", "#Idea #idea #IDEA"))
+    }
+
+    @Test
+    fun `tags around frontmatter code fences and inline code spans are filtered accurately`() {
+        val source = buildString {
+            append("---\ntitle: #frontmatter\n---\n")
+            append("#first `#in-code-1` #second `#in-code-2`\n")
+            append("```\n#in-fence-1\n```\n")
+            append("**#in-bold** `#in-code-3` (#in-parens)\n")
+            append("```\n#in-fence-2\n```\n")
+            append("#last")
+        }
+        assertEquals(listOf("first", "second", "in-bold", "in-parens", "last"), tags(source))
+    }
+
+    @Test
+    fun `inlineHashtags scales linearly on large documents with dense tags and code blocks`() {
+        val small = syntheticHashtagDocument(blocks = 60)
+        val large = syntheticHashtagDocument(blocks = 240)
+        assertTrue(large.length >= 20_000, "Expected >= 20,000 chars, got ${large.length}")
+
+        // Warm up and verify exact tag count (2 accepted tags per block: #live and #after).
+        assertEquals(60 * 2, inlineHashtags(small).size)
+        assertEquals(240 * 2, inlineHashtags(large).size)
+
+        // Pre-populate cache on each document to isolate inlineHashtags sweep cost, and also test uncached.
+        val runs = 5
+        val smallTime = measureTime {
+            repeat(runs) { inlineHashtags(StringBuilder(small)) }
+        }
+        val largeTime = measureTime {
+            repeat(runs) { inlineHashtags(StringBuilder(large)) }
+        }
+        val ratio = largeTime.inWholeNanoseconds.toDouble() /
+            smallTime.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
+        assertTrue(
+            ratio < 10.0,
+            "Expected linear scaling (< 10x for 4x input), got ${ratio}x ($smallTime vs $largeTime)",
+        )
+    }
+
+    private fun syntheticHashtagDocument(blocks: Int): String = buildString {
+        append("---\ntitle: #frontmatter\n---\n")
+        repeat(blocks) { index ->
+            append("Note $index #live$index `#skipSpan$index` and **#after$index** `code$index`\n")
+            append("```\n#skipFence$index\nval y = #alsoSkip$index\n```\n")
+        }
     }
 }

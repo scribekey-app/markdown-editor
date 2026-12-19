@@ -1,9 +1,13 @@
 package app.scribekey.ui.home.editor
 
+import app.scribekey.markdown.editor.InlineMark
+import app.scribekey.markdown.editor.MarkInsertOffsets
 import app.scribekey.markdown.editor.MarkdownColors
 import app.scribekey.markdown.editor.MarkdownStyle
 import app.scribekey.markdown.editor.drawnStyles
 import app.scribekey.markdown.editor.drawsQuotes
+import app.scribekey.markdown.editor.insertedBefore
+import app.scribekey.markdown.editor.markInserts
 import app.scribekey.markdown.editor.markdownStyles
 import app.scribekey.markdown.editor.paragraphRuns
 import app.scribekey.markdown.editor.quietNewlines
@@ -357,5 +361,130 @@ class MarkdownStylerTest {
 
         val ratio = largeElapsed.toDouble() / smallElapsed.toDouble()
         assertTrue("Expected linear scaling for 10x input, but ratio was $ratio", ratio < 40.0)
+    }
+
+    private data class TestMark(
+        override val offset: Int,
+        override val glyph: String = " ",
+        override val inline: Boolean = true,
+        override val key: Long = 0L,
+    ) : InlineMark
+
+    @Test
+    fun `MarkInsertOffsets handles empty inserts, duplicate offsets, and atOffset boundaries`() {
+        val empty = emptyList<Pair<Int, InlineMark>>()
+        val emptyIndex = MarkInsertOffsets(empty)
+        listOf(-1, 0, 5, 100).forEach { offset ->
+            assertEquals(0, emptyIndex.insertedBefore(offset, atOffset = false))
+            assertEquals(0, emptyIndex.insertedBefore(offset, atOffset = true))
+            assertEquals(empty.insertedBefore(offset, atOffset = false), emptyIndex.insertedBefore(offset, false))
+            assertEquals(empty.insertedBefore(offset, atOffset = true), emptyIndex.insertedBefore(offset, true))
+        }
+
+        val inserts: List<Pair<Int, InlineMark>> = listOf(
+            3 to TestMark(3, " "),
+            10 to TestMark(10, "ab"),
+            10 to TestMark(10, "cde"),
+            10 to TestMark(10, ""),
+            18 to TestMark(18, "\n\u200B\n", inline = false),
+        )
+        val index = MarkInsertOffsets(inserts)
+
+        assertEquals(0, index.insertedBefore(3, atOffset = false))
+        assertEquals(1, index.insertedBefore(3, atOffset = true))
+        assertEquals(1, index.insertedBefore(10, atOffset = false))
+        assertEquals(6, index.insertedBefore(10, atOffset = true))
+        assertEquals(6, index.insertedBefore(11, atOffset = false))
+        assertEquals(6, index.insertedBefore(18, atOffset = false))
+        assertEquals(9, index.insertedBefore(18, atOffset = true))
+        assertEquals(9, index.insertedBefore(25, atOffset = false))
+
+        for (offset in -2..25) {
+            for (atOffset in listOf(false, true)) {
+                assertEquals(
+                    "mismatch at offset=$offset atOffset=$atOffset",
+                    inserts.insertedBefore(offset, atOffset),
+                    index.insertedBefore(offset, atOffset),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `single-parse binary-search pipeline matches legacy pipeline with zero style diffs on 3000-marker note`() {
+        // 1,000 lines * 3 marker rewrites/line (block marker + opening/closing emphasis) = 3,000 markers.
+        val source = buildString {
+            for (i in 0 until 1000) {
+                if (i > 0) append('\n')
+                when (i % 4) {
+                    0 -> append("- [ ] task **item $i** details")
+                    1 -> append("- [x] done _item ${i}_ details")
+                    2 -> append("- bullet ==item $i== details")
+                    else -> append("## Heading `item $i`")
+                }
+            }
+        }
+        val selection = SourceRange(source.length)
+        val marks = (0 until 200).map { i -> TestMark(offset = (i * source.length) / 200) }
+
+        fun runLegacy(): Pair<List<MarkdownStyle>, List<Int>> {
+            val rewrites = markerRewrites(source, selection, editing = true, quotes = colors.drawsQuotes)
+            val offsets = MarkerOffsets(rewrites)
+            val inserts = markInserts(marks, offsets)
+            val styles = drawnStyles(source, rewrites, colors).map { style ->
+                val start = style.start + inserts.insertedBefore(style.start)
+                val end = style.end + inserts.insertedBefore(style.end)
+                when (style) {
+                    is MarkdownStyle.Span -> style.copy(start = start, end = end)
+                    is MarkdownStyle.Paragraph -> style.copy(start = start, end = end)
+                }
+            }
+            return styles to quietNewlines(source, colors.drawsQuotes)
+        }
+
+        fun runOptimized(): Pair<List<MarkdownStyle>, List<Int>> {
+            val document = parseMarkdown(source)
+            val rewrites = markerRewrites(source, document, selection, editing = true, quotes = colors.drawsQuotes)
+            val offsets = MarkerOffsets(rewrites)
+            val inserts = markInserts(marks, offsets)
+            val insertOffsets = MarkInsertOffsets(inserts)
+            val runs = paragraphRuns(document.lines, colors.drawsQuotes)
+            val styles = drawnStyles(
+                source.length,
+                document.markdownStyles(source, runs, colors),
+                rewrites,
+                offsets,
+                colors,
+            ).map { style ->
+                val start = style.start + insertOffsets.insertedBefore(style.start)
+                val end = style.end + insertOffsets.insertedBefore(style.end)
+                when (style) {
+                    is MarkdownStyle.Span -> style.copy(start = start, end = end)
+                    is MarkdownStyle.Paragraph -> style.copy(start = start, end = end)
+                }
+            }
+            return styles to quietNewlines(runs)
+        }
+
+        val (legacyStyles, legacyQuiet) = runLegacy()
+        val (optStyles, optQuiet) = runOptimized()
+        assertEquals(legacyStyles, optStyles)
+        assertEquals(legacyQuiet, optQuiet)
+
+        // Warmup
+        repeat(3) {
+            runLegacy()
+            runOptimized()
+        }
+        val iterations = 10
+        val legacyStart = System.nanoTime()
+        repeat(iterations) { runLegacy() }
+        val legacyMs = (System.nanoTime() - legacyStart) / 1_000_000.0 / iterations
+
+        val optStart = System.nanoTime()
+        repeat(iterations) { runOptimized() }
+        val optMs = (System.nanoTime() - optStart) / 1_000_000.0 / iterations
+
+        assertTrue("Expected optimized ($optMs ms) to be faster than legacy ($legacyMs ms)", optMs < legacyMs)
     }
 }

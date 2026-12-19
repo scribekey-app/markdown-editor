@@ -113,9 +113,11 @@ class MarkdownOutputTransformation(
 
     override fun TextFieldBuffer.transformOutput() {
         val source = originalText.toString()
+        val document = parseMarkdown(source)
         val drawnDiagrams = diagrams(source)
         val rewrites = markerRewrites(
             source,
+            document,
             selection.toSourceRange(),
             editing,
             drawnDiagrams.asRewrites(),
@@ -126,8 +128,8 @@ class MarkdownOutputTransformation(
         // Mark slots, placed in drawn coordinates. Each is an insertion, so a style starting at its
         // offset takes it in and one ending there leaves it out.
         val inserts = markInserts(placed.marks, offsets)
-        val shifted = { offset: Int -> offset + inserts.insertedBefore(offset) }
-        val document = parseMarkdown(source)
+        val insertOffsets = MarkInsertOffsets(inserts)
+        val shifted = { offset: Int -> offset + insertOffsets.insertedBefore(offset) }
         val runs = paragraphRuns(document.lines, colors.drawsQuotes)
         val styles = drawnStyles(
             source.length,
@@ -165,7 +167,7 @@ class MarkdownOutputTransformation(
         }
         addMomentSlotStyles(inserts)
         drawnDiagrams.forEach { diagram ->
-            val at = offsets.map(diagram.start).let { it + inserts.insertedBefore(it, atOffset = true) }
+            val at = offsets.map(diagram.start).let { it + insertOffsets.insertedBefore(it, atOffset = true) }
             addStyle(cardSlotParagraph(diagram.heightEm.em), at, at + BLOCK_SLOT.length)
             addStyle(MOMENT_SLOT_STYLE, at, at + BLOCK_SLOT.length)
         }
