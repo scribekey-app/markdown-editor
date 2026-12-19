@@ -291,4 +291,25 @@ class MarkerRewritesTest {
             assertEquals(linearMap(rewrites, offset), offsets.map(offset), "mismatch at offset=$offset")
         }
     }
+
+    @Test
+    fun `pre-parsed document overload matches source-parsing overload`() {
+        val source = "---\ntitle: Plan\n---\n# Heading\n- [ ] todo\n- [x] done\n> quoted **bold**\n```\ncode\n```\nend"
+        val diagram = listOf(MarkerRewrite(source.indexOf("```"), source.lastIndexOf("```") + 3, " "))
+        val selections = listOf(SourceRange(0), SourceRange(25), SourceRange(35), SourceRange(source.length))
+        val modes = listOf(false to false, false to true, true to false, true to true)
+        for (startsNote in listOf(true, false)) {
+            val document = parseMarkdown(source, startsNote)
+            for ((editing, quotes) in modes) {
+                for (diagrams in listOf(emptyList(), diagram)) {
+                    selections.forEach { selection ->
+                        assertEquals(
+                            markerRewrites(source, selection, editing, diagrams, startsNote, quotes),
+                            markerRewrites(source, document, selection, editing, diagrams, quotes),
+                        )
+                    }
+                }
+            }
+        }
+    }
 }

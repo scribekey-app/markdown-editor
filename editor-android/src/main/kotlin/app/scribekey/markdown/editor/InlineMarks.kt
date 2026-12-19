@@ -50,6 +50,38 @@ fun <M : InlineMark> markInserts(marks: List<M>, offsets: MarkerOffsets): List<P
 fun List<Pair<Int, InlineMark>>.insertedBefore(offset: Int, atOffset: Boolean = false): Int =
     sumOf { (at, mark) -> if (at < offset || atOffset && at == offset) mark.glyph.length else 0 }
 
+/**
+ * Prefix-sum index over the sorted list returned by [markInserts], answering [insertedBefore] in
+ * O(log M) time per lookup.
+ */
+internal class MarkInsertOffsets(inserts: List<Pair<Int, InlineMark>>) {
+    private val positions: IntArray = IntArray(inserts.size)
+    private val prefixLengths: IntArray = IntArray(inserts.size + 1)
+
+    init {
+        for (i in inserts.indices) {
+            val (at, mark) = inserts[i]
+            positions[i] = at
+            prefixLengths[i + 1] = prefixLengths[i] + mark.glyph.length
+        }
+    }
+
+    fun insertedBefore(offset: Int, atOffset: Boolean = false): Int {
+        var lo = 0
+        var hi = positions.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            val at = positions[mid]
+            if (at < offset || (atOffset && at == offset)) {
+                lo = mid + 1
+            } else {
+                hi = mid
+            }
+        }
+        return prefixLengths[lo]
+    }
+}
+
 /** Where each slot starts once every slot before it is in: its first character in the drawn text. */
 fun <M : InlineMark> markSlotStarts(inserts: List<Pair<Int, M>>): List<Pair<Int, M>> {
     var shift = 0

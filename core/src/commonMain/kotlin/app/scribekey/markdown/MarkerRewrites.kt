@@ -38,8 +38,27 @@ fun markerRewrites(
     startsNote: Boolean = true,
     /** Whether the platform draws a quote's bars, so its `>` markers are drawn as space for them. */
     quotes: Boolean = false,
+): List<MarkerRewrite> = markerRewrites(
+    source = source,
+    document = parseMarkdown(source, startsNote),
+    selection = selection,
+    editing = editing,
+    diagrams = diagrams,
+    quotes = quotes,
+)
+
+/** [markerRewrites] over a [document] already parsed from [source], avoiding a second parse. */
+fun markerRewrites(
+    source: CharSequence,
+    document: MarkdownDocument,
+    selection: SourceRange,
+    editing: Boolean = true,
+    /** What the platform draws in place of a region (a drawn ```mermaid fence); markers inside it go. */
+    diagrams: List<MarkerRewrite> = emptyList(),
+    /** Whether the platform draws a quote's bars, so its `>` markers are drawn as space for them. */
+    quotes: Boolean = false,
 ): List<MarkerRewrite> {
-    val markers = markdownMarkerRewrites(source, selection, editing, startsNote, quotes)
+    val markers = markdownMarkerRewrites(source, document, selection, editing, quotes)
     if (diagrams.isEmpty()) return markers
     val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
     return (outside + diagrams).sortedBy { it.start }
@@ -47,12 +66,11 @@ fun markerRewrites(
 
 private fun markdownMarkerRewrites(
     source: CharSequence,
+    document: MarkdownDocument,
     selection: SourceRange,
     editing: Boolean,
-    startsNote: Boolean,
     quotes: Boolean,
 ): List<MarkerRewrite> {
-    val document = parseMarkdown(source, startsNote)
     val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
     val quoteDepths = if (quotes) blockQuoteDepths(document.lines) else emptyMap()
     val blocks = document.lines.filterNot { it in editingLines && !staysDrawn(it, selection) }.mapNotNull { line ->
@@ -111,7 +129,8 @@ fun taskToggleAtDrawnOffset(
     startsNote: Boolean = true,
 ): TextEdit? {
     var shift = 0
-    val taskRewrite = markerRewrites(source, selection, editing, diagrams, startsNote).firstOrNull { rewrite ->
+    val document = parseMarkdown(source, startsNote)
+    val taskRewrite = markerRewrites(source, document, selection, editing, diagrams).firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {
@@ -123,7 +142,7 @@ fun taskToggleAtDrawnOffset(
         shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
         hit
     }
-    val line = taskRewrite?.let { parseMarkdown(source, startsNote).lineAt(it.start) }
+    val line = taskRewrite?.let { document.lineAt(it.start) }
     val box = line?.let { taskBoxIndex(source, it) }
     return if (line == null || box == null) {
         null
