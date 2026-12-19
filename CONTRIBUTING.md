@@ -15,8 +15,23 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
+JVM and Android unit tests (matches the CI `jvm-android` job):
+
 ```sh
-./gradlew :core:jvmTest :core:macosArm64Test :editor-android:testDebugUnitTest
+./gradlew :core:jvmTest :editor-android:testDebugUnitTest
+```
+
+Kotlin/Native Linux tests and Apple test compilation (matches the CI `native` job):
+
+```sh
+./gradlew :core:linuxX64Test :core:compileTestKotlinMacosArm64 :core:compileTestKotlinIosArm64 :core:compileTestKotlinIosSimulatorArm64
+```
+
+On macOS, also run the macOS native tests locally:
+
+```sh
+./gradlew :core:macosArm64Test
 ```
 
 The Android build needs an Android SDK, named by `ANDROID_HOME` or `sdk.dir` in `local.properties`.
+If Maven Central returns HTTP 429 on a shared network, pass `--init-script gradle/mirrors-first.init.gradle.kts`.
