@@ -15,16 +15,10 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
-JVM and Android unit tests (matches the CI `jvm-android` job):
+Unit tests and Android debug build (matches `.github/workflows/ci.yml`):
 
 ```sh
-./gradlew :core:jvmTest :editor-android:testDebugUnitTest
-```
-
-Kotlin/Native Linux tests and Apple test compilation (matches the CI `native` job):
-
-```sh
-./gradlew :core:linuxX64Test :core:compileTestKotlinMacosArm64 :core:compileTestKotlinIosArm64 :core:compileTestKotlinIosSimulatorArm64
+./gradlew :core:jvmTest :core:linuxX64Test :editor-android:testDebugUnitTest :editor-android:assembleDebug
 ```
 
 On macOS, also run the macOS native tests locally:

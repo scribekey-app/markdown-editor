@@ -96,38 +96,49 @@ internal fun paragraphRuns(
     /** Whether quotes are drawn, so a quote's wrapped lines resume after its bars. */
     quotes: Boolean = false,
 ): List<ParagraphRun> {
-    val blocks = mutableListOf<List<MarkdownLine>>()
-    lines.forEach { line ->
-        val current = blocks.lastOrNull()
-        if (current != null && continuesBlock(current, line)) {
-            blocks[blocks.lastIndex] = current + line
-        } else {
-            blocks.add(listOf(line))
-        }
-    }
+    if (lines.isEmpty()) return emptyList()
     val runs = mutableListOf<ParagraphRun>()
-    blocks.forEach { block ->
-        val key = blockKey(block, quotes)
+    var first = lines.first()
+    var last = first
+    var maxIndent = listIndent(first, quotes)
+
+    fun flush() {
+        val key = if (first.kind == BlockKind.Heading) {
+            ParagraphKey(headingLevel = first.level)
+        } else {
+            ParagraphKey(listIndent = maxIndent)
+        }
         val previous = runs.lastOrNull()
         if (previous?.key == key) {
-            runs[runs.lastIndex] = previous.copy(last = block.last())
+            runs[runs.lastIndex] = previous.copy(last = last)
         } else {
-            runs += ParagraphRun(block.first(), block.last(), key)
+            runs += ParagraphRun(first, last, key)
         }
     }
+
+    for (index in 1 until lines.size) {
+        val line = lines[index]
+        if (continuesBlock(first, last, line)) {
+            last = line
+            val indent = listIndent(line, quotes)
+            if (indent != null && (maxIndent == null || indent.value > maxIndent.value)) {
+                maxIndent = indent
+            }
+        } else {
+            flush()
+            first = line
+            last = line
+            maxIndent = listIndent(line, quotes)
+        }
+    }
+    flush()
     return runs
 }
 
 /** Blank lines always continue a block; text continues one only if neither side is a heading. */
-private fun continuesBlock(block: List<MarkdownLine>, line: MarkdownLine): Boolean =
+private fun continuesBlock(first: MarkdownLine, last: MarkdownLine, line: MarkdownLine): Boolean =
     line.isBlank ||
-        (line.kind != BlockKind.Heading && block.first().kind != BlockKind.Heading && !block.last().isBlank)
-
-private fun blockKey(block: List<MarkdownLine>, quotes: Boolean): ParagraphKey {
-    val first = block.first()
-    if (first.kind == BlockKind.Heading) return ParagraphKey(headingLevel = first.level)
-    return ParagraphKey(listIndent = block.mapNotNull { listIndent(it, quotes) }.maxByOrNull { it.value })
-}
+        (line.kind != BlockKind.Heading && first.kind != BlockKind.Heading && !last.isBlank)
 
 private fun listIndent(line: MarkdownLine, quotes: Boolean): TextUnit? = when (line.kind) {
     BlockKind.Bullet -> BULLET_INDENT
@@ -146,8 +157,10 @@ private fun listIndent(line: MarkdownLine, quotes: Boolean): TextUnit? = when (l
  * Keeping it also keeps the text line tappable to its end: on a paragraph's last line, a tap past
  * the text resolves to the paragraph's end, which is where the next paragraph begins.
  */
-internal fun quietNewlines(source: CharSequence, quotes: Boolean = false): List<Int> =
-    paragraphRuns(parseMarkdown(source).lines, quotes)
-        .dropLast(1)
+internal fun quietNewlines(runs: List<ParagraphRun>): List<Int> =
+    runs.dropLast(1)
         .filter { it.last.isBlank }
         .map { it.last.end }
+
+internal fun quietNewlines(source: CharSequence, quotes: Boolean = false): List<Int> =
+    quietNewlines(paragraphRuns(parseMarkdown(source).lines, quotes))

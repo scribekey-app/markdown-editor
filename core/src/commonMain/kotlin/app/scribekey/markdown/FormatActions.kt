@@ -53,7 +53,7 @@ fun FormatAction.directEdit(source: String, selection: SourceRange): TextEdit? =
 /**
  * Whether the control reads as on where the cursor is.
  *
- * Indent, outdent and link are never on: they do a thing rather than describe a state, so a lit
+ * Indent and outdent are never on: they do a thing rather than describe a state, so a lit
  * segment would be claiming the text is "indented" the way it claims text is bold.
  */
 fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this) {
@@ -68,7 +68,8 @@ fun FormatAction.isActive(active: ActiveFormats): Boolean = when (this) {
     FormatAction.Checklist -> active.task
     FormatAction.CodeBlock -> active.codeBlock
     FormatAction.Quote -> active.quote
-    FormatAction.Link, FormatAction.Indent, FormatAction.Outdent -> false
+    FormatAction.Link -> active.link
+    FormatAction.Indent, FormatAction.Outdent -> false
 }
 
 /**

@@ -23,6 +23,7 @@ class MarkdownLinesTest {
         "_edge_\n**x**\n\n  - nested\n\t1. tab",
         "text ``` inline ticks\n```\nfenced\n```\n==h==",
         "- a\n- ```\n  **not bold**\n  ```\n- c **b `x` y**\n* * *",
+        "see [label](https://a.b) and `[code](https://a.b)`",
     )
 
     @Test
@@ -94,6 +95,7 @@ class MarkdownLinesTest {
             numbered = lines.all { it.kind == BlockKind.Numbered },
             task = lines.all { it.kind == BlockKind.Task },
             codeBlock = lines.all { it.kind == BlockKind.Code },
+            link = linkAt(source, selection, document) != null,
         )
     }
 }

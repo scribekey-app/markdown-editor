@@ -60,7 +60,7 @@ class ToolbarLayoutTest {
     }
 
     @Test
-    fun `indent outdent and link never read as on`() {
+    fun `indent and outdent never read as on while link follows active link state`() {
         val everything = ActiveFormats(
             headingLevel = 2,
             emphasis = Emphasis.entries.toSet(),
@@ -68,10 +68,13 @@ class ToolbarLayoutTest {
             numbered = true,
             task = true,
             codeBlock = true,
+            link = true,
         )
-        listOf(FormatAction.Indent, FormatAction.Outdent, FormatAction.Link).forEach {
+        listOf(FormatAction.Indent, FormatAction.Outdent).forEach {
             assertTrue(!it.isActive(everything))
         }
+        assertTrue(FormatAction.Link.isActive(everything))
+        assertTrue(!FormatAction.Link.isActive(everything.copy(link = false)))
     }
 
     @Test
