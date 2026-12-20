@@ -61,6 +61,26 @@ fun insertLink(selection: SourceRange, text: String, url: String): TextEdit {
 }
 
 /**
+ * Replaces an existing [link] span with updated [text] and [url].
+ *
+ * Empty text falls back to [url], matching [insertLink], and the cursor lands right after the
+ * closing parenthesis.
+ */
+fun updateLink(link: LinkSpan, text: String, url: String): TextEdit =
+    insertLink(SourceRange(link.start, link.end), text, url)
+
+/**
+ * Unwraps an existing [link] span back to its plain label text, leaving surrounding text intact
+ * and landing the cursor at the end of the restored label.
+ */
+fun removeLink(link: LinkSpan): TextEdit = TextEdit(
+    start = link.start,
+    end = link.end,
+    replacement = link.text,
+    selection = SourceRange(link.start + link.text.length),
+)
+
+/**
  * Whether one of a pair's halves is a delimiter of a run holding text, rather than a marker someone
  * typed into an empty pair.
  *
