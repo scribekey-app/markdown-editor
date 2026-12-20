@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - "**"
+
+permissions:
+  contents: read
+
+# Superseded pull request runs cancel; main keeps every run as the record of what landed.
+concurrency:
+  group: ci-${{ github.event.pull_request.number && format('refs/pull/{0}/merge', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  # GitHub-hosted, so it needs no runner pool: the repository is public and its minutes are free.
+  # :core has only common sources, so linuxX64Test covers Kotlin/Native; :core:macosArm64Test needs
+  # a Mac and stays in CONTRIBUTING.md's local command.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Both modules ask for a JDK 21 toolchain. The Android SDK comes from the runner image
+      # (ANDROID_HOME); AGP downloads the compileSdk platform if the image lacks it.
+      - name: Setup Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb  # v6.5.0
+        with:
+          dependency-graph: disabled
+
+      - name: Run unit tests and build
+        run: |
+          LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew \
+            :core:jvmTest :core:linuxX64Test \
+            :editor-android:testDebugUnitTest :editor-android:assembleDebug \
+            --continue
+
+      # Without these a test failure leaves only a log line behind. Uploads never fail the run.
+      - name: Upload failed test reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: test-reports
+          path: |
+            core/build/test-results/
+            core/build/reports/tests/
+            editor-android/build/test-results/
+            editor-android/build/reports/tests/
+          retention-days: 3
+          if-no-files-found: ignore
