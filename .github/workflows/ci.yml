@@ -84,11 +84,13 @@ jobs:
         with:
           dependency-graph: disabled
 
-      - name: Run unit tests and build
+      - name: Run unit tests, build, and lint
         run: |
           LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew \
             :core:jvmTest :core:linuxX64Test \
             :editor-android:testDebugUnitTest :editor-android:assembleDebug \
+            :editor-android:lintDebug \
+            :core:detekt :editor-android:detekt \
             --continue
 
       # Without these a test failure leaves only a log line behind. Uploads never fail the run.
@@ -103,5 +105,20 @@ jobs:
             core/build/reports/tests/
             editor-android/build/test-results/
             editor-android/build/reports/tests/
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Upload failed lint and Detekt reports
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: lint-and-detekt-reports
+          path: |
+            editor-android/build/reports/lint-results-debug.html
+            editor-android/build/reports/lint-results-debug.xml
+            editor-android/build/reports/lint-results-debug.sarif
+            core/build/reports/detekt/
+            editor-android/build/reports/detekt/
           retention-days: 3
           if-no-files-found: ignore

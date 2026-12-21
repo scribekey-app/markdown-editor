@@ -1,8 +1,9 @@
 # Filled from ScribeKey's catalog by scripts/editor-extraction/extract.sh, so the dry run builds with
-# the same toolchain the app does.
+# the same toolchain the app does. Keep `detekt` aligned with ScribeKey's catalog when syncing.
 [versions]
 agp = "9.5.3"
 kotlin = "2.4.21"
+detekt = "2.0.0-alpha.8"
 compose-bom = "2026.11.01"
 material3 = "1.5.0"
 junit = "4.13.2"
@@ -21,3 +22,4 @@ junit = { module = "junit:junit", version.ref = "junit" }
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

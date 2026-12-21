@@ -231,23 +231,23 @@ class MarkerRewritesTest {
         assertEquals(15, offsets.map(20))
     }
 
+    private fun linearMap(rewrites: List<MarkerRewrite>, offset: Int): Int {
+        var shift = 0
+        val landed = rewrites.firstNotNullOfOrNull { rewrite ->
+            when {
+                offset >= rewrite.end -> {
+                    shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
+                    null
+                }
+                offset > rewrite.start -> rewrite.start + shift + rewrite.replacement.length
+                else -> offset + shift
+            }
+        }
+        return landed ?: (offset + shift)
+    }
+
     @Test
     fun `binary search matches linear reference on a document with thousands of markers`() {
-        fun linearMap(rewrites: List<MarkerRewrite>, offset: Int): Int {
-            var shift = 0
-            val landed = rewrites.firstNotNullOfOrNull { rewrite ->
-                when {
-                    offset >= rewrite.end -> {
-                        shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
-                        null
-                    }
-                    offset > rewrite.start -> rewrite.start + shift + rewrite.replacement.length
-                    else -> offset + shift
-                }
-            }
-            return landed ?: (offset + shift)
-        }
-
         val rewrites = buildList {
             var pos = 0
             for (i in 0 until 3000) {

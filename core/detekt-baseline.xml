@@ -1,0 +1,93 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"# heading comment\n\ntitle: Plan # trailing\nlist: [a] # c\n"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"--- \na: b\n\n---\t\nx"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\n# not: a heading\ntags:\n - one\n- [ ] two\n**b**: x\n```\n---\n# Heading\n**bold**"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\n- [ ] milk\n---\nrest"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\na: b\n---\nbody"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\ndone: false\nother: true\n---\nBody"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\ndone: true\nother: true\n---\nBody"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\ntitle: Plan\n---\n# Heading"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\ntopic: \"#yaml\"\n---\nA #real tag"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"---\nx: \"```\"\n- a\n---\n- item **b**\n```\ncode\n```"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"Notes\n---\n# Heading\n---\n- item"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"a: \"q\\\"b\\\\s\\n\\t\\x01\\u2028\\U0001F600\""</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"bad escape: \"\\q\""</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"intro\n---\na: b\n---"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"list:\n - a\n \t- b"</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"lone surrogate: \"\\uD800\""</ID>
+    <ID>StringShouldBeRawString:FrontmatterTest.kt:FrontmatterTest$"q\"b\\s\n\t\u0001\u2028\uD83D\uDE00"</ID>
+    <ID>StringShouldBeRawString:InlineHashtagsTest.kt:InlineHashtagsTest$"---\ntitle: #frontmatter\n---\n"</ID>
+    <ID>StringShouldBeRawString:InlineHashtagsTest.kt:InlineHashtagsTest$"```\n#in-fence-1\n```\n"</ID>
+    <ID>StringShouldBeRawString:InlineHashtagsTest.kt:InlineHashtagsTest$"```\n#in-fence-2\n```\n"</ID>
+    <ID>StringShouldBeRawString:InlineHashtagsTest.kt:InlineHashtagsTest$"```\n#skipFence$index\nval y = #alsoSkip$index\n```\n"</ID>
+    <ID>StringShouldBeRawString:ListItemActionsTest.kt:ListItemActionsTest$"# Plan\n- [ ] milk\n- [x] eggs\n- bread"</ID>
+    <ID>StringShouldBeRawString:ListItemDropTest.kt:ListItemDropTest$"- a\n - a1\n - a2\n- b\n - b1"</ID>
+    <ID>StringShouldBeRawString:ListItemDropTest.kt:ListItemDropTest$"- a\n- b\n - b1\n- c\n- d"</ID>
+    <ID>StringShouldBeRawString:ListItemDropTest.kt:ListItemDropTest$"- a\n- b\n# H\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemDropTest.kt:ListItemDropTest$"- a\n- b\n\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemDropTest.kt:ListItemDropTest$"- b\n - b1\n- c\n- a\n- d"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n - a1\n - a2\n- b\n - b1"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n - a1\n more a\n- b"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n - a2\n - a1\n- b\n - b1"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- b\n - b1\n - b2\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- b\n- c\n"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- b\n- c\n- d"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- b\n\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- c\n- b\n - b1\n - b2"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n- d\n- b\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- a\n```\n- x\n```\n- b"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- b\n - b1\n - b2\n- a\n- c"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- b\n- a\n - a1\n more a"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- b\n- a\n- c\n"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"- b\n- c\n- a\n- d"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"1. a\n2. b\n3. c\n"</ID>
+    <ID>StringShouldBeRawString:ListItemMoveTest.kt:ListItemMoveTest$"1. c\n2. a\n3. b\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditInvariantsTest.kt:MarkdownEditInvariantsTest.Companion$"\"\\uD835\\uDFD9. - [ + `code`\\u05E9\\u05DC\\u05D5\\u05DD1.world+e\\u0301######" + " \\t\\n- [X] \\n_- [ ] \\uD83D\\uDE00**\\n\\n- [ ][ ] +==mark==\\u0645\\u0631\\u" + "062D\\u0628\\u0627 \\n\""</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"### h\n```\nx\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"- ```\n a\n ```\n- ```\n b\n ```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"- ```\n a\n ```\n```\nb\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"- ```\n a\n ```\nb"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"3. a\n```\nx\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"```\none\n\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"```\none\n```\n### h\n3. a\n```\ntwo\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"```\none\n```\n### h\n3. a\ntwo"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"```\none\n```\n```\ntwo\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"```\none\n```\ntwo"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"````\nalpha\n```\nomega\n````"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"before\n```\none\ntwo\n```\nafter"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"before\none\ntwo\nafter"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"one\n### h\n3. a\n```\ntwo\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownEditsTest.kt:MarkdownEditsTest$"one\n```\ntwo\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"## Standup\n- **bold** item\n1. one\n- [x] done"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"- a\n- ```\n **not bold**\n ```\n- c **b `x` y**\n* * *"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"_edge_\n**x**\n\n - nested\n\t1. tab"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"```\n- [ ] not a task\n```\n- [ ] a task\n- [x] done"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"````kotlin\nval a = 1\n```\nstill code\n````\n# after"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"intro\n```\n**code**\n```\n## Heading **bold**"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"intro\n```\n**not bold**\n- not a bullet\n```\n- bullet _it_"</ID>
+    <ID>StringShouldBeRawString:MarkdownLinesTest.kt:MarkdownLinesTest$"text ``` inline ticks\n```\nfenced\n```\n==h=="</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"## Heading\n\n- **one**\n2. _two_\nplain -- text\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"- a\n- ```\n b\n\n ```\n- c\nafter"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"---\ntitle: **not bold** `not code`\ntags: [one, two]\n---\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"---\ntitle: Benchmark\n---\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"```\nval x$index = **not_bold** #ignored$index\n```\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"```kotlin\nval **ignored$block** = `ignored`\nval _also_ = ==no==\n```\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownModelTest.kt:MarkdownModelTest$"before\n```\nval x = 1\n```\nafter"</ID>
+    <ID>StringShouldBeRawString:MarkdownQuotesTest.kt:MarkdownQuotesTest$"---\nquote: &gt; no\n---\n&gt; yes"</ID>
+    <ID>StringShouldBeRawString:MarkdownQuotesTest.kt:MarkdownQuotesTest$"&gt; a\n&gt; &gt; &gt; b\n&gt; c\n\n&gt; d"</ID>
+    <ID>StringShouldBeRawString:MarkdownSpecConformanceTest.kt:MarkdownSpecConformanceTest$"# a\n\n- [x] b\n\n**c** _d_ ~~e~~ `f`"</ID>
+    <ID>StringShouldBeRawString:MarkdownSpecConformanceTest.kt:MarkdownSpecConformanceTest$"&lt;blockquote&gt;\n&lt;p&gt;a&lt;/p&gt;\n&lt;blockquote&gt;\n&lt;p&gt;b&lt;/p&gt;\n&lt;/blockquote&gt;\n&lt;/blockquote&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownSpecConformanceTest.kt:MarkdownSpecConformanceTest$"&lt;h1&gt;a&lt;/h1&gt;\n&lt;ul&gt;\n$task\n&lt;/ul&gt;\n" + "&lt;p&gt;&lt;strong&gt;c&lt;/strong&gt; &lt;em&gt;d&lt;/em&gt; &lt;del&gt;e&lt;/del&gt; &lt;code&gt;f&lt;/code&gt;&lt;/p&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownSpecConformanceTest.kt:MarkdownSpecConformanceTest$"&lt;li&gt;&lt;input checked=\"\" disabled=\"\" type=\"checkbox\"&gt; b&lt;/li&gt;"</ID>
+    <ID>StringShouldBeRawString:MarkdownSpecConformanceTest.kt:MarkdownSpecConformanceTest$"&lt;ul&gt;\n&lt;li&gt;&lt;input checked=\"\" type=\"checkbox\"&gt; a&lt;/li&gt;\n&lt;/ul&gt;\n"</ID>
+    <ID>StringShouldBeRawString:MarkerRewritesTest.kt:MarkerRewritesTest$"## Standup\n- [ ] todo\n- alpha\nrun **fast** now\n1. last"</ID>
+    <ID>StringShouldBeRawString:MarkerRewritesTest.kt:MarkerRewritesTest$"---\ntitle: Plan\n---\n# Heading\n- [ ] todo\n- [x] done\n&gt; quoted **bold**\n```\ncode\n```\nend"</ID>
+    <ID>StringShouldBeRawString:PasteAsLinkTest.kt:PasteAsLinkTest$"---\ntitle: [label]($url)\n---\n[body]($url)"</ID>
+    <ID>StringShouldBeRawString:SeededMarkdown.kt:MarkdownCase.Companion$"---\n# not: heading\n- [ ] x\n**b**\n```\n---\n"</ID>
+    <ID>StringShouldBeRawString:SeededMarkdown.kt:MarkdownCase.Companion$"---\ndone: true\nflow: [a, \"b\"]\n---\n"</ID>
+    <ID>StringShouldBeRawString:SeededMarkdown.kt:MarkdownCase.Companion$"---\ntitle: Plan\ntags:\n - a\n---\n"</ID>
+  </CurrentIssues>
+</SmellBaseline>

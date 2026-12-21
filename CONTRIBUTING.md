@@ -15,10 +15,14 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
-Unit tests and Android debug build (matches `.github/workflows/ci.yml`):
+Unit tests, Android debug build, Android Lint and Detekt (matches `.github/workflows/ci.yml`):
 
 ```sh
-./gradlew :core:jvmTest :core:linuxX64Test :editor-android:testDebugUnitTest :editor-android:assembleDebug
+./gradlew \
+  :core:jvmTest :core:linuxX64Test \
+  :editor-android:testDebugUnitTest :editor-android:assembleDebug \
+  :editor-android:lintDebug \
+  :core:detekt :editor-android:detekt
 ```
 
 On macOS, also run the macOS native tests locally:
