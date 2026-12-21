@@ -15,8 +15,17 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
+Unit tests and Android debug build (matches `.github/workflows/ci.yml`):
+
 ```sh
-./gradlew :core:jvmTest :core:macosArm64Test :editor-android:testDebugUnitTest
+./gradlew :core:jvmTest :core:linuxX64Test :editor-android:testDebugUnitTest :editor-android:assembleDebug
+```
+
+On macOS, also run the macOS native tests locally:
+
+```sh
+./gradlew :core:macosArm64Test
 ```
 
 The Android build needs an Android SDK, named by `ANDROID_HOME` or `sdk.dir` in `local.properties`.
+If Maven Central returns HTTP 429 on a shared network, pass `--init-script gradle/mirrors-first.init.gradle.kts`.
