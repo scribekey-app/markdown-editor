@@ -227,4 +227,52 @@ class MarkdownPreviewTest {
         val searchSpan = shown.spanStyles.single { it.item.color == Color.Red }
         assertEquals("compute()", shown.text.substring(searchSpan.start, searchSpan.end))
     }
+
+    @Test
+    fun `read only presentation hides link syntax and attaches LinkAnnotation only for safe URLs`() {
+        val clicked = mutableListOf<String>()
+        val source = "Open [docs](https://scribekey.app/docs), [mail](mailto:hi@scribekey.app), " +
+            "and [bad](javascript:void) or [local](file:///etc/passwd)."
+        val colors = previewColors().copy(link = Color.Magenta)
+        val shown = markdownPresentation(
+            androidx.compose.ui.text.AnnotatedString(source),
+            colors,
+            onLinkClick = { clicked += it },
+        )
+
+        assertEquals("Open docs, mail, and bad or local.", shown.text)
+        val links = shown.getLinkAnnotations(0, shown.length)
+        assertEquals(2, links.size)
+
+        val docsLink = links[0]
+        assertEquals("docs", shown.text.substring(docsLink.start, docsLink.end))
+        val docsUrl = docsLink.item as androidx.compose.ui.text.LinkAnnotation.Url
+        assertEquals("https://scribekey.app/docs", docsUrl.url)
+        docsUrl.linkInteractionListener?.onClick(docsUrl)
+
+        val mailLink = links[1]
+        assertEquals("mail", shown.text.substring(mailLink.start, mailLink.end))
+        val mailUrl = mailLink.item as androidx.compose.ui.text.LinkAnnotation.Url
+        assertEquals("mailto:hi@scribekey.app", mailUrl.url)
+        mailUrl.linkInteractionListener?.onClick(mailUrl)
+
+        assertEquals(listOf("https://scribekey.app/docs", "mailto:hi@scribekey.app"), clicked)
+        // Label styling uses link color and underline.
+        assertTrue(
+            shown.spanStyles.any {
+                it.start == docsLink.start && it.end == docsLink.end &&
+                    it.item.color == Color.Magenta &&
+                    it.item.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline
+            },
+        )
+    }
+
+    @Test
+    fun `read only presentation keeps task checkbox toggles working on lines with links`() {
+        val source = "- [ ] Read [docs](https://scribekey.app)"
+        val shown = markdownPresentation(androidx.compose.ui.text.AnnotatedString(source), previewColors())
+        assertEquals("☐ Read docs", shown.text)
+        val toggle = app.scribekey.markdown.taskToggleAtDrawnOffset(source, SourceRange(0), drawnOffset = 0, editing = false)
+        assertEquals("- [x] Read [docs](https://scribekey.app)", toggle?.applyTo(source))
+    }
 }

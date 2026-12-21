@@ -63,6 +63,8 @@ data class MarkdownColors(
     val tag: Color = Color.Unspecified,
     /** A quote's bars; unspecified draws none, and its `>` markers stay as typed. */
     val quote: Color = Color.Unspecified,
+    /** A Markdown link's label; unspecified falls back to [heading]. */
+    val link: Color = Color.Unspecified,
 )
 
 /** Whether these colours draw quotes, which decides their markers, indents and bars together. */
@@ -285,6 +287,18 @@ internal fun MarkdownDocument.markdownStyles(
             styles += MarkdownStyle.Span(SpanStyle(color = colors.tag), it.start, it.end)
         }
     }
+    links.forEach { link ->
+        if (link.labelEnd > link.labelStart) {
+            styles += MarkdownStyle.Span(
+                SpanStyle(
+                    color = colors.link.takeOrElse { colors.heading },
+                    textDecoration = TextDecoration.Underline,
+                ),
+                link.labelStart,
+                link.labelEnd,
+            )
+        }
+    }
     styles += syntaxStyles(this, colors.syntax)
     return styles.filter { it.end > it.start && it.end <= source.length }
 }
@@ -420,5 +434,11 @@ private fun syntaxStyles(document: MarkdownDocument, syntaxColor: Color): List<M
             MarkdownStyle.Span(dim, it.end - it.markerLength, it.end),
         )
     }
-    return markers + delimiters
+    val linkDelimiters = document.links.flatMap {
+        listOf(
+            MarkdownStyle.Span(dim, it.start, it.labelStart),
+            MarkdownStyle.Span(dim, it.labelEnd, it.end),
+        )
+    }
+    return markers + delimiters + linkDelimiters
 }

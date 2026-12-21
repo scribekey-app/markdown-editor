@@ -118,6 +118,14 @@ private fun markdownMarkerRewrites(
             blockRewrite(source, line, editing)
         }
     }
+    val linkDelimiters = document.links
+        .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+        .flatMap {
+            listOf(
+                MarkerRewrite(it.start, it.labelStart, ""),
+                MarkerRewrite(it.labelEnd, it.end, ""),
+            )
+        }
     val delimiters = document.inline
         .filterNot { span -> hasEditingRange && span.start in editingStart..editingEnd }
         .flatMap {
@@ -126,7 +134,8 @@ private fun markdownMarkerRewrites(
                 MarkerRewrite(it.end - it.markerLength, it.end, ""),
             )
         }
-    return (blocks + delimiters).sortedBy { it.start }
+        .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+    return (blocks + delimiters + linkDelimiters).sortedBy { it.start }
 }
 
 /** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
@@ -192,6 +201,34 @@ fun taskToggleAtDrawnOffset(
             selection = selection,
         )
     }
+}
+
+/**
+ * The validated URL of a collapsed Markdown link at [drawnOffset], or null when [drawnOffset] is
+ * not on a link, the link sits on an editing (cursor) line so its raw syntax is visible, or its
+ * URL scheme is not allowed by [safeLinkUrl].
+ */
+fun collapsedLinkUrlAtDrawnOffset(
+    source: CharSequence,
+    selection: SourceRange,
+    drawnOffset: Int,
+    editing: Boolean = true,
+    diagrams: List<MarkerRewrite> = emptyList(),
+    startsNote: Boolean = true,
+    quotes: Boolean = false,
+): String? {
+    val document = parseMarkdown(source, startsNote)
+    if (document.links.isEmpty()) return null
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
+    val offsets = MarkerOffsets(rewrites)
+    val hit = document.links.firstOrNull { link ->
+        if (editingLines.any { link.start >= it.start && link.start <= it.end }) return@firstOrNull false
+        val drawnStart = offsets.map(link.labelStart)
+        val drawnEnd = offsets.map(link.labelEnd)
+        drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+    } ?: return null
+    return safeLinkUrl(hit.url)
 }
 
 /** Read on every caret move, so only the cursor's line is parsed, in place. */
