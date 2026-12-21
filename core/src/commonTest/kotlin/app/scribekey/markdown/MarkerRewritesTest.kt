@@ -1,7 +1,10 @@
 package app.scribekey.markdown
 
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.Test
+import kotlin.time.Duration
+import kotlin.time.measureTime
 
 /**
  * The drawn text and the styles on it are computed from two different passes over the same source,
@@ -311,5 +314,188 @@ class MarkerRewritesTest {
                 }
             }
         }
+    }
+
+    private fun referenceBlockRewrite(source: CharSequence, line: MarkdownLine, editing: Boolean): MarkerRewrite? {
+        val indent = source.subSequence(line.start, line.start + line.indent).toString()
+        return when (line.kind) {
+            BlockKind.Heading -> MarkerRewrite(line.start, line.markerEnd, indent)
+            BlockKind.Bullet -> MarkerRewrite(line.start, line.markerEnd, indent + BULLET_GLYPH)
+            BlockKind.Task ->
+                MarkerRewrite(line.start, line.markerEnd, indent + if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH)
+            BlockKind.Code -> MarkerRewrite(line.start, minOf(line.end + 1, source.length), "").takeIf {
+                !editing && line.level > 0
+            }
+            BlockKind.Body, BlockKind.Numbered, BlockKind.Quote -> null
+        }
+    }
+
+    private fun referenceStaysDrawn(line: MarkdownLine, selection: SourceRange): Boolean {
+        val marker = line.start until line.markerEnd
+        return (line.kind == BlockKind.Bullet || line.kind == BlockKind.Task) &&
+            selection.min !in marker && selection.max !in marker
+    }
+
+    private fun referenceMarkerRewrites(
+        source: CharSequence,
+        document: MarkdownDocument,
+        selection: SourceRange,
+        editing: Boolean = true,
+        diagrams: List<MarkerRewrite> = emptyList(),
+        quotes: Boolean = false,
+    ): List<MarkerRewrite> {
+        val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+        val quoteDepths = if (quotes) blockQuoteDepths(document.lines) else emptyMap()
+        val blocks = document.lines
+            .filterNot { it in editingLines && !referenceStaysDrawn(it, selection) }
+            .mapNotNull { line ->
+                if (line.kind == BlockKind.Quote) {
+                    quoteDepths[line.start]?.let { quoteRewrite(source, line, it) }
+                } else {
+                    referenceBlockRewrite(source, line, editing)
+                }
+            }
+        val delimiters = document.inline
+            .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
+            .flatMap {
+                listOf(
+                    MarkerRewrite(it.start, it.start + it.markerLength, ""),
+                    MarkerRewrite(it.end - it.markerLength, it.end, ""),
+                )
+            }
+        val markers = (blocks + delimiters).sortedBy { it.start }
+        if (diagrams.isEmpty()) return markers
+        val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
+        return (outside + diagrams).sortedBy { it.start }
+    }
+
+    private fun buildLargeDocument(lineCount: Int): String = buildString {
+        for (i in 0 until lineCount) {
+            if (i > 0) append('\n')
+            when (i % 5) {
+                0 -> append("## Heading $i **bold$i**")
+                1 -> append("- bullet $i _italic${i}_")
+                2 -> append("- [ ] task $i ==hi$i==")
+                3 -> append("> quote $i ~~strike$i~~")
+                else -> append("plain $i `code$i`")
+            }
+        }
+    }
+
+    private fun buildDiagrams(document: MarkdownDocument, count: Int): List<MarkerRewrite> {
+        val step = (document.lines.size / count).coerceAtLeast(1)
+        return buildList {
+            for (i in 0 until count) {
+                val line = document.lines[(i * step) % document.lines.size]
+                add(MarkerRewrite(line.start, line.end, " "))
+                if (i % 4 == 0 && line.end > line.start + 4) {
+                    // Add an overlapping diagram to exercise interval merging.
+                    add(MarkerRewrite(line.start + 2, line.end + 1, " "))
+                }
+            }
+        }.asReversed()
+    }
+
+    private fun medianDuration(warmups: Int = 3, samples: Int = 11, block: () -> Unit): Duration {
+        repeat(warmups) { block() }
+        val timings = List(samples) { measureTime(block) }.sorted()
+        return timings[samples / 2]
+    }
+
+    @Test
+    fun `markerRewrites matches reference implementation across selections quotes and diagrams`() {
+        val source = listOf(
+            "---",
+            "title: Plan",
+            "---",
+            "# Heading **one**",
+            "",
+            "- bullet _two_",
+            "  * nested `code`",
+            "- [ ] todo ==three==",
+            "- [x] done ~~four~~",
+            "> quote **five**",
+            ">> nested _six_",
+            "```",
+            "fenced **not bold**",
+            "```",
+            "trailing **seven**",
+        ).joinToString("\n")
+        val document = parseMarkdown(source)
+        val emptyLineOffset = document.lines.first { it.start == it.end }.start
+        val taskLine = document.lines.first { it.kind == BlockKind.Task }
+        val quoteStart = source.indexOf("> quote")
+        val fenceStart = source.indexOf("```")
+        val fenceEnd = source.lastIndexOf("```") + 3
+
+        val selections = listOf(
+            SourceRange(0),
+            SourceRange(source.length),
+            SourceRange(emptyLineOffset),
+            SourceRange(taskLine.start + 2),
+            SourceRange(taskLine.markerEnd),
+            SourceRange(taskLine.start, quoteStart + 5),
+            SourceRange(quoteStart + 5, taskLine.start),
+            SourceRange(0, source.length),
+        )
+        val diagramSets = listOf(
+            emptyList(),
+            listOf(MarkerRewrite(fenceStart, fenceEnd, " ")),
+            // Unsorted, overlapping, nested, adjacent, and zero-length diagrams.
+            listOf(
+                MarkerRewrite(fenceStart, fenceEnd, " "),
+                MarkerRewrite(quoteStart + 4, fenceStart, " "),
+                MarkerRewrite(taskLine.start, quoteStart + 8, " "),
+                MarkerRewrite(taskLine.start + 2, taskLine.end, " "),
+                MarkerRewrite(emptyLineOffset, emptyLineOffset, " "),
+            ),
+        )
+        val modes = listOf(false to false, false to true, true to false, true to true)
+        for ((editing, quotes) in modes) {
+            for (diagrams in diagramSets) {
+                for (selection in selections) {
+                    assertEquals(
+                        referenceMarkerRewrites(source, document, selection, editing, diagrams, quotes),
+                        markerRewrites(source, document, selection, editing, diagrams, quotes),
+                        "mismatch for editing=$editing quotes=$quotes diagrams=${diagrams.size} selection=$selection",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `select all on a 1000-line document matches reference and scales linearly`() {
+        val source = buildLargeDocument(lineCount = 1000)
+        val document = parseMarkdown(source)
+        assertEquals(1000, document.lines.size)
+        assertEquals(1000, document.inline.size)
+
+        val selectAll = SourceRange(0, source.length)
+        val diagrams = buildDiagrams(document, count = 200)
+
+        assertEquals(
+            referenceMarkerRewrites(source, document, selectAll, editing = true, quotes = true),
+            markerRewrites(source, document, selectAll, editing = true, quotes = true),
+        )
+        assertEquals(
+            referenceMarkerRewrites(source, document, selectAll, editing = true, diagrams = diagrams, quotes = true),
+            markerRewrites(source, document, selectAll, editing = true, diagrams = diagrams, quotes = true),
+        )
+
+        val medianNoDiagrams = medianDuration {
+            markerRewrites(source, document, selectAll, editing = true, quotes = true)
+        }
+        val medianWithDiagrams = medianDuration {
+            markerRewrites(source, document, selectAll, editing = true, diagrams = diagrams, quotes = true)
+        }
+        assertTrue(
+            medianNoDiagrams.inWholeMilliseconds < 100,
+            "Expected linear Select All under 100ms, got $medianNoDiagrams",
+        )
+        assertTrue(
+            medianWithDiagrams.inWholeMilliseconds < 100,
+            "Expected linear Select All with diagrams under 100ms, got $medianWithDiagrams",
+        )
     }
 }
