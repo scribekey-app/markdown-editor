@@ -60,8 +60,41 @@ fun markerRewrites(
 ): List<MarkerRewrite> {
     val markers = markdownMarkerRewrites(source, document, selection, editing, quotes)
     if (diagrams.isEmpty()) return markers
-    val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
+    val outside = filterOutsideDiagrams(markers, diagrams)
     return (outside + diagrams).sortedBy { it.start }
+}
+
+private fun filterOutsideDiagrams(
+    markers: List<MarkerRewrite>,
+    diagrams: List<MarkerRewrite>,
+): List<MarkerRewrite> {
+    if (markers.isEmpty()) return emptyList()
+    val sorted = if (diagrams.size <= 1) diagrams else diagrams.sortedBy { it.start }
+    val mergedStarts = IntArray(sorted.size)
+    val mergedEnds = IntArray(sorted.size)
+    var mergedCount = 0
+    for (diagram in sorted) {
+        if (mergedCount > 0 && diagram.start <= mergedEnds[mergedCount - 1]) {
+            if (diagram.end > mergedEnds[mergedCount - 1]) {
+                mergedEnds[mergedCount - 1] = diagram.end
+            }
+        } else {
+            mergedStarts[mergedCount] = diagram.start
+            mergedEnds[mergedCount] = diagram.end
+            mergedCount++
+        }
+    }
+    val outside = ArrayList<MarkerRewrite>(markers.size)
+    var diagramIndex = 0
+    for (marker in markers) {
+        while (diagramIndex < mergedCount && mergedEnds[diagramIndex] <= marker.start) {
+            diagramIndex++
+        }
+        if (diagramIndex == mergedCount || mergedStarts[diagramIndex] >= marker.end) {
+            outside += marker
+        }
+    }
+    return outside
 }
 
 private fun markdownMarkerRewrites(
@@ -71,24 +104,38 @@ private fun markdownMarkerRewrites(
     editing: Boolean,
     quotes: Boolean,
 ): List<MarkerRewrite> {
-    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max) else emptyList()
+    val hasEditingRange = editingLines.isNotEmpty()
+    val editingStart = if (hasEditingRange) editingLines.first().start else 0
+    val editingEnd = if (hasEditingRange) editingLines.last().end else -1
     val quoteDepths = if (quotes) blockQuoteDepths(document.lines) else emptyMap()
-    val blocks = document.lines.filterNot { it in editingLines && !staysDrawn(it, selection) }.mapNotNull { line ->
+    val blocks = document.lines.filterNot { line ->
+        hasEditingRange && line.start >= editingStart && line.end <= editingEnd && !staysDrawn(line, selection)
+    }.mapNotNull { line ->
         if (line.kind == BlockKind.Quote) {
             quoteDepths[line.start]?.let { quoteRewrite(source, line, it) }
         } else {
             blockRewrite(source, line, editing)
         }
     }
+    val linkDelimiters = document.links
+        .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+        .flatMap {
+            listOf(
+                MarkerRewrite(it.start, it.labelStart, ""),
+                MarkerRewrite(it.labelEnd, it.end, ""),
+            )
+        }
     val delimiters = document.inline
-        .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
+        .filterNot { span -> hasEditingRange && span.start in editingStart..editingEnd }
         .flatMap {
             listOf(
                 MarkerRewrite(it.start, it.start + it.markerLength, ""),
                 MarkerRewrite(it.end - it.markerLength, it.end, ""),
             )
         }
-    return (blocks + delimiters).sortedBy { it.start }
+        .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+    return (blocks + delimiters + linkDelimiters).sortedBy { it.start }
 }
 
 /** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
@@ -154,6 +201,34 @@ fun taskToggleAtDrawnOffset(
             selection = selection,
         )
     }
+}
+
+/**
+ * The validated URL of a collapsed Markdown link at [drawnOffset], or null when [drawnOffset] is
+ * not on a link, the link sits on an editing (cursor) line so its raw syntax is visible, or its
+ * URL scheme is not allowed by [safeLinkUrl].
+ */
+fun collapsedLinkUrlAtDrawnOffset(
+    source: CharSequence,
+    selection: SourceRange,
+    drawnOffset: Int,
+    editing: Boolean = true,
+    diagrams: List<MarkerRewrite> = emptyList(),
+    startsNote: Boolean = true,
+    quotes: Boolean = false,
+): String? {
+    val document = parseMarkdown(source, startsNote)
+    if (document.links.isEmpty()) return null
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
+    val offsets = MarkerOffsets(rewrites)
+    val hit = document.links.firstOrNull { link ->
+        if (editingLines.any { link.start >= it.start && link.start <= it.end }) return@firstOrNull false
+        val drawnStart = offsets.map(link.labelStart)
+        val drawnEnd = offsets.map(link.labelEnd)
+        drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+    } ?: return null
+    return safeLinkUrl(hit.url)
 }
 
 /** Read on every caret move, so only the cursor's line is parsed, in place. */

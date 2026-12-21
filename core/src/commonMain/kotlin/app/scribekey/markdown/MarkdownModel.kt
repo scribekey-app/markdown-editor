@@ -90,6 +90,8 @@ data class MarkdownDocument(
     val inline: List<InlineSpan>,
     /** The text's YAML frontmatter block. Its lines are [BlockKind.Body] and hold no inline runs. */
     val frontmatter: Frontmatter? = null,
+    /** Single-line Markdown links `[label](url)`, outside code fences, frontmatter, and inline code. */
+    val links: List<LinkSpan> = emptyList(),
 ) {
     /** The line containing [offset]. The source always has at least one line, so this never fails. */
     fun lineAt(offset: Int): MarkdownLine =
@@ -161,7 +163,8 @@ fun parseMarkdown(source: CharSequence, startsNote: Boolean = true): MarkdownDoc
     val frontmatter = if (startsNote) frontmatterOf(source) else null
     val frontmatterEnd = frontmatter?.end ?: 0
     val lines = parseLines(source, frontmatterEnd = frontmatterEnd)
-    val document = MarkdownDocument(lines, parseInline(source, lines, frontmatterEnd), frontmatter)
+    val parsed = parseInlineAndLinks(source, lines, frontmatterEnd)
+    val document = MarkdownDocument(lines, parsed.inline, frontmatter, parsed.links)
     if (source is String) lastParse = LastParse(source, startsNote, document)
     return document
 }
@@ -194,13 +197,14 @@ fun parseMarkdownLines(source: CharSequence, startOffset: Int, endOffset: Int): 
     val frontmatter = frontmatterOf(source)
     val frontmatterEnd = (frontmatter?.end ?: 0) - windowStart
     val lines = parseLines(window, openFenceBefore(source, windowStart, frontmatter?.end ?: 0), frontmatterEnd)
-    val inline = parseInline(window, lines, frontmatterEnd)
+    val parsed = parseInlineAndLinks(window, lines, frontmatterEnd)
     return MarkdownDocument(
         lines = lines.map {
             it.copy(start = it.start + windowStart, end = it.end + windowStart, markerEnd = it.markerEnd + windowStart)
         },
-        inline = inline.map { it.copy(start = it.start + windowStart, end = it.end + windowStart) },
+        inline = parsed.inline.map { it.copy(start = it.start + windowStart, end = it.end + windowStart) },
         frontmatter = frontmatter,
+        links = parsed.links.map { it.copy(start = it.start + windowStart, end = it.end + windowStart) },
     )
 }
 
@@ -343,10 +347,17 @@ private fun indentOf(source: CharSequence, start: Int, end: Int): Int {
  * search a copy with their insides blanked, which keeps `` `**not bold**` `` literal, and a run
  * that holds a whole code span keeps both, as `` **a `b` c** `` does.
  */
-private fun parseInline(source: CharSequence, lines: List<MarkdownLine>, frontmatterEnd: Int = 0): List<InlineSpan> {
+private class InlineAndLinks(val inline: List<InlineSpan>, val links: List<LinkSpan>)
+
+private fun parseInlineAndLinks(
+    source: CharSequence,
+    lines: List<MarkdownLine>,
+    frontmatterEnd: Int = 0,
+): InlineAndLinks {
     val codeLines = lines.filter { it.kind == BlockKind.Code }
     var codeSpans: List<InlineSpan> = emptyList()
     var nonCodeSpans: List<InlineSpan> = emptyList()
+    var links: List<LinkSpan> = emptyList()
     var searched = source
     INLINE_PATTERNS.forEach { (emphasis, find) ->
         val sweep = InlineSweep(codeLines, codeSpans, nonCodeSpans)
@@ -363,12 +374,50 @@ private fun parseInline(source: CharSequence, lines: List<MarkdownLine>, frontma
         }
         if (emphasis == Emphasis.Code) {
             codeSpans = passAccepted
-            if (codeSpans.isNotEmpty()) searched = withCodeBlanked(source, codeSpans)
+            links = parseLinks(source, lines, codeSpans, frontmatterEnd)
+            searched = blankCodeAndLinkDestinations(source, codeSpans, links)
         } else if (passAccepted.isNotEmpty()) {
             nonCodeSpans = InlineSweep.mergeSorted(nonCodeSpans, passAccepted)
         }
     }
-    return InlineSweep.mergeSorted(codeSpans, nonCodeSpans)
+    return InlineAndLinks(InlineSweep.mergeSorted(codeSpans, nonCodeSpans), links)
+}
+
+private fun parseLinks(
+    source: CharSequence,
+    lines: List<MarkdownLine>,
+    codeSpans: List<InlineSpan>,
+    frontmatterEnd: Int,
+): List<LinkSpan> {
+    if (source.indexOf('[') == -1) return emptyList()
+    val links = mutableListOf<LinkSpan>()
+    var codeIndex = 0
+    for (line in lines) {
+        if (line.kind == BlockKind.Code || line.start < frontmatterEnd) continue
+        while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
+        var lineCodeEnd = codeIndex
+        while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
+        val lineCodeSpans = if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
+        links += linksOn(source, line, lineCodeSpans)
+    }
+    return links
+}
+
+private fun blankCodeAndLinkDestinations(
+    source: CharSequence,
+    codeSpans: List<InlineSpan>,
+    links: List<LinkSpan>,
+): CharSequence {
+    if (codeSpans.isEmpty() && links.isEmpty()) return source
+    val base = if (codeSpans.isNotEmpty()) withCodeBlanked(source, codeSpans) else source
+    if (links.isEmpty()) return base
+    val chars = CharArray(base.length) { base[it] }
+    for (link in links) {
+        for (i in link.labelEnd until link.end) {
+            if (chars[i] != '\n') chars[i] = ' '
+        }
+    }
+    return chars.concatToString()
 }
 
 /**

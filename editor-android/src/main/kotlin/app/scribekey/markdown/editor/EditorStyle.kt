@@ -39,6 +39,8 @@ data class EditorStyle(
     val quote: Int? = null,
     /** How wide a quote's bar is drawn. */
     val quoteBarDp: Float = 0f,
+    /** A Markdown link's label; defaults to [heading]. */
+    val link: Int = heading,
 )
 
 /** The colour quote bars are drawn in, unspecified when this style draws none. */
@@ -52,4 +54,5 @@ internal fun EditorStyle.markdownColors(): MarkdownColors = MarkdownColors(
     code = Color(code),
     tag = Color(tag),
     quote = quoteColor,
+    link = Color(link),
 )

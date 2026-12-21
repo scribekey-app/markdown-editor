@@ -487,4 +487,46 @@ class MarkdownStylerTest {
 
         assertTrue("Expected optimized ($optMs ms) to be faster than legacy ($legacyMs ms)", optMs < legacyMs)
     }
+
+    @Test
+    fun `a link styles its label with link color and underline and dims its delimiters`() {
+        val linkColor = Color.Cyan
+        val themed = colors.copy(link = linkColor)
+        val source = "See [the docs](https://scribekey.app) here"
+        val spans = markdownStyles(source, themed).filterIsInstance<MarkdownStyle.Span>()
+
+        val labelStart = source.indexOf("the docs")
+        val labelEnd = labelStart + "the docs".length
+        assertTrue(
+            spans.any {
+                it.start == labelStart && it.end == labelEnd &&
+                    it.style.color == linkColor &&
+                    it.style.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline
+            },
+        )
+        // Opening '[' and closing '](url)' are dimmed with syntax color.
+        val openBracket = source.indexOf('[')
+        val closeBracket = source.indexOf(']')
+        val closeParen = source.indexOf(')') + 1
+        assertTrue(spans.any { it.start == openBracket && it.end == openBracket + 1 && it.style.color == syntax })
+        assertTrue(spans.any { it.start == closeBracket && it.end == closeParen && it.style.color == syntax })
+    }
+
+    @Test
+    fun `collapsed link off the cursor line keeps styled label and drops dimmed delimiters`() {
+        val linkColor = Color.Cyan
+        val themed = colors.copy(link = linkColor)
+        val source = "See [docs](https://scribekey.app)\nnext"
+        val rewrites = markerRewrites(source, SourceRange(source.length))
+        val spans = drawnStyles(source, rewrites, themed).filterIsInstance<MarkdownStyle.Span>()
+
+        // Drawn text: "See docs\nnext" -> "docs" is 4..8, and no syntax dim spans remain.
+        val label = spans.single {
+            it.style.color == linkColor &&
+                it.style.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline
+        }
+        assertEquals(4, label.start)
+        assertEquals(8, label.end)
+        assertTrue(spans.none { it.style.color == syntax })
+    }
 }

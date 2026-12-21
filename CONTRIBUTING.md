@@ -15,7 +15,7 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
-Run the full CI verification suite (unit tests, debug build, Android Lint, and Detekt):
+Unit tests, Android debug build, Android Lint and Detekt (matches `.github/workflows/ci.yml`):
 
 ```sh
 ./gradlew \
@@ -25,6 +25,11 @@ Run the full CI verification suite (unit tests, debug build, Android Lint, and D
   :core:detekt :editor-android:detekt
 ```
 
-On Apple Silicon macOS, run `:core:macosArm64Test` in place of `:core:linuxX64Test` (or alongside it on Linux).
+On macOS, also run the macOS native tests locally:
+
+```sh
+./gradlew :core:macosArm64Test
+```
 
 The Android build needs an Android SDK, named by `ANDROID_HOME` or `sdk.dir` in `local.properties`.
+If Maven Central returns HTTP 429 on a shared network, pass `--init-script gradle/mirrors-first.init.gradle.kts`.
