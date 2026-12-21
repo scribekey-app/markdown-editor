@@ -1,0 +1,26 @@
+# Shared Detekt configuration for :core and :editor-android.
+# Aligned with kotlin.code.style=official (gradle.properties) and ScribeKey's Detekt 2.0 ruleset.
+config:
+  validation: true
+  warningsAsErrors: false
+  checkExhaustiveness: false
+
+naming:
+  FunctionNaming:
+    active: true
+    ignoreAnnotated:
+      - "Composable"
+
+complexity:
+  TooManyFunctions:
+    active: true
+    allowedFunctionsPerClass: 12
+
+style:
+  MaxLineLength:
+    active: true
+    maxLineLength: 120
+    excludePackageStatements: true
+    excludeImportStatements: true
+    excludeCommentStatements: false
+    excludeRawStrings: true

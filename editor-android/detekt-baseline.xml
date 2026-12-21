@@ -1,0 +1,27 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>StringShouldBeRawString:DiagramSlotLookupTest.kt:DiagramSlotLookupTest$"```mermaid\ngraph TD\nA--&gt;B\n```\n- [ ] a"</ID>
+    <ID>StringShouldBeRawString:DiagramSlotLookupTest.kt:DiagramSlotLookupTest$"```mermaid\ngraph TD\nA--&gt;B\n```\n- [x] a"</ID>
+    <ID>StringShouldBeRawString:MarkdownPreviewTest.kt:MarkdownPreviewTest$"## One\n\n- two\n- [ ] three\nplain"</ID>
+    <ID>StringShouldBeRawString:MarkdownPreviewTest.kt:MarkdownPreviewTest$"## Standup Notes\n" + "- [ ] Review **bold** and _italic_ and ==highlighted== items\n" + "- [x] Ship ~~old~~ `code` fix\n" + "&gt; **Speaker:** Keep _nested_ **delimiters** aligned\n" + "```kotlin\nval result = compute()\n```\n\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownPreviewTest.kt:MarkdownPreviewTest$"## Standup\n\n- [ ] todo\n- [x] done\n- alpha\n" + "run **fast** and _slow_ and ==lit== and ~~out~~ and `code`\n" + "1. numbered\n```\nval x = 1\n```\n - indented\ntrailing"</ID>
+    <ID>StringShouldBeRawString:MarkdownPreviewTest.kt:MarkdownPreviewTest$"Before\n```kotlin\nval x = 1\n```"</ID>
+    <ID>StringShouldBeRawString:MarkdownPreviewTest.kt:MarkdownPreviewTest$"Before\n```text\n**literal** * _name_\n```\nAfter"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"## Heading\n\n- **one**\n2. _two_\nplain text"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"## Morning\n\n\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"## Morning\n\n\nBody"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"## One\n\n- two\n3. three\nplain"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"- bullet\n1. numbered\n- [ ] task\n- another"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"- one\n- two\n\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"First thought.\n\nSecond thought.\n\n\nThird."</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"Intro.\n\n- one\n- two\n"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"Intro.\n\n- one\n- two\n\nAfter."</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"Intro.\n\n&gt; quote one\n &gt;&gt; nested\n\nAfter."</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"\n## Heading\n\n- **bold** #tag\n- [x] done\n\n&gt; quoted"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"\n\n## One\n\nbody\n\n- a\n- [ ] b\n\n1. c\n\n&gt; quote\n\n```\nx\n```\n\nend"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"\n\n## One\n\nbody\n\n- a\n- [ ] b\n\n1. c\n\n```\nx\n```\n\nend"</ID>
+    <ID>StringShouldBeRawString:MarkdownStylerTest.kt:MarkdownStylerTest$"before\n```\nval x = 1\n```\nafter"</ID>
+  </CurrentIssues>
+</SmellBaseline>

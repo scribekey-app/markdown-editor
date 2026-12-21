@@ -62,7 +62,11 @@ class PhoneUnicodeTest {
 
     @Test
     fun `isWhitespace matches the phone Char isWhitespace set`() {
-        for (c in listOf('\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u001C', '\u001F', '\u00A0', '\u1680', '\u180E', '\u2000', '\u2028', '\u202F', '\u205F', '\u3000')) {
+        val whitespaceChars = listOf(
+            '\t', '\n', '\u000B', '\u000C', '\r', ' ', '\u001C', '\u001F',
+            '\u00A0', '\u1680', '\u180E', '\u2000', '\u2028', '\u202F', '\u205F', '\u3000',
+        )
+        for (c in whitespaceChars) {
             assertTrue(PhoneUnicode.isWhitespace(c), "U+${c.code.toString(16)}")
         }
         assertFalse(PhoneUnicode.isWhitespace('\u0085')) // NEL is not in phone Char.isWhitespace()

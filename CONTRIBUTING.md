@@ -15,8 +15,16 @@ data under CC-BY-SA 4.0, as their `NOTICE.md` says, and are not covered by `LICE
 
 ## Build and test
 
+Run the full CI verification suite (unit tests, debug build, Android Lint, and Detekt):
+
 ```sh
-./gradlew :core:jvmTest :core:macosArm64Test :editor-android:testDebugUnitTest
+./gradlew \
+  :core:jvmTest :core:linuxX64Test \
+  :editor-android:testDebugUnitTest :editor-android:assembleDebug \
+  :editor-android:lintDebug \
+  :core:detekt :editor-android:detekt
 ```
+
+On Apple Silicon macOS, run `:core:macosArm64Test` in place of `:core:linuxX64Test` (or alongside it on Linux).
 
 The Android build needs an Android SDK, named by `ANDROID_HOME` or `sdk.dir` in `local.properties`.
