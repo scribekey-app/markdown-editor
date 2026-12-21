@@ -18,6 +18,47 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  # Enforce CONTRIBUTING.md's DCO sign-off requirement on pull requests without blocking main pushes.
+  dco:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Check DCO sign-off
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          commits=$(git rev-list --no-merges "${BASE_SHA}..${HEAD_SHA}")
+          missing=()
+          if [[ -n "$commits" ]]; then
+            while IFS= read -r sha; do
+              msg=$(git show -s --format=%B "$sha" | tr -d '\r')
+              if ! grep -Eq '^Signed-off-by: .+ <.+@.+>$' <<< "$msg"; then
+                missing+=("$sha")
+              fi
+            done <<< "$commits"
+          fi
+          if (( ${#missing[@]} > 0 )); then
+            echo "The following commits are missing a DCO Signed-off-by trailer:"
+            for sha in "${missing[@]}"; do
+              git show -s --format='  - %H %s' "$sha"
+            done
+            echo ""
+            echo "Every commit must include a 'Signed-off-by: Name <email>' line (see CONTRIBUTING.md)."
+            echo "To sign off the most recent commit, run: git commit --amend -s"
+            echo "For multiple commits, rebase with sign-off: git rebase --signoff ${BASE_SHA}"
+            exit 1
+          fi
+          echo "All non-merge pull request commits carry a valid Signed-off-by trailer."
+
   # GitHub-hosted, so it needs no runner pool: the repository is public and its minutes are free.
   # :core has only common sources, so linuxX64Test covers Kotlin/Native; :core:macosArm64Test needs
   # a Mac and stays in CONTRIBUTING.md's local command.
