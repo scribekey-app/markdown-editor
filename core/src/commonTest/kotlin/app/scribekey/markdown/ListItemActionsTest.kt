@@ -104,4 +104,108 @@ class ListItemActionsTest {
         assertEquals(40, checks.size)
         assertEquals("Check item 40", checks.last())
     }
+
+    @Test
+    fun `read mode descriptors match listItemActions labels order and resolved edits`() {
+        val cases = listOf(
+            "# Plan\n- [ ] milk\n- [x] eggs\n- bread",
+            "1. first\n2. second\n3. third",
+            "1) alpha\n2) beta\n3) gamma",
+            "- parent one\n  - child a\n  - child b\n- parent two\n  - [ ] nested task\n  - [x] nested done",
+            (1..45).joinToString("\n") { "- [ ] item $it" },
+        )
+        for (source in cases) {
+            val selection = SourceRange(source.length / 2)
+            val expected = listItemActions(source, 0, source.length, selection, labels)
+            val descriptors = listItemActionDescriptors(source, 0, source.length, labels)
+
+            assertEquals(expected.map { it.label }, descriptors.map { it.label })
+            val resolved = descriptors.map { descriptor ->
+                ListItemAction(
+                    descriptor.label,
+                    requireNotNull(resolveListItemAction(source, selection, descriptor)),
+                )
+            }
+            assertEquals(expected, resolved)
+        }
+    }
+
+    @Test
+    fun `caret descriptors match caretItemActions labels order and resolved edits`() {
+        val source = listOf(
+            "Intro",
+            "- [ ] milk",
+            "- [x] eggs",
+            "  - [ ] nested one",
+            "  - [x] nested two",
+            "- bread",
+            "",
+            "1. first",
+            "2. second",
+            "",
+            "1) alpha",
+            "2) beta",
+        ).joinToString("\n")
+        val offsets = listOf(
+            source.indexOf("Intro"),
+            source.indexOf("milk"),
+            source.indexOf("eggs"),
+            source.indexOf("nested one"),
+            source.indexOf("nested two"),
+            source.indexOf("bread"),
+            source.indexOf("first"),
+            source.indexOf("second"),
+            source.indexOf("alpha"),
+            source.indexOf("beta"),
+        )
+        for (offset in offsets) {
+            val selection = SourceRange(offset)
+            val expected = caretItemActions(source, selection, labels)
+            val descriptors = caretItemActionDescriptors(source, offset, labels)
+
+            assertEquals(expected.map { it.label }, descriptors.map { it.label })
+            val resolved = descriptors.map { descriptor ->
+                assertEquals(null, descriptor.lineStart)
+                ListItemAction(
+                    descriptor.label,
+                    requireNotNull(resolveListItemAction(source, selection, descriptor)),
+                )
+            }
+            assertEquals(expected, resolved)
+        }
+    }
+
+    @Test
+    fun `typing inside a task item keeps caret descriptors equal across keystrokes`() {
+        var source = "- [ ] first\n- [ ] milk\n- [ ] third"
+        var caret = source.indexOf("milk") + "milk".length
+        val initial = caretItemActionDescriptors(source, caret, labels)
+        assertEquals(
+            listOf(
+                ListItemActionDescriptor("Check item", ListItemActionKind.ToggleTask),
+                ListItemActionDescriptor("Move item up", ListItemActionKind.MoveUp),
+                ListItemActionDescriptor("Move item down", ListItemActionKind.MoveDown),
+            ),
+            initial,
+        )
+
+        for (ch in " and fresh eggs") {
+            source = source.substring(0, caret) + ch + source.substring(caret)
+            caret++
+            assertEquals(initial, caretItemActionDescriptors(source, caret, labels))
+        }
+    }
+
+    @Test
+    fun `fieldItemActionDescriptors skips caretOffset lambda in read mode`() {
+        val source = "- [ ] milk\n- [x] eggs"
+        var caretReads = 0
+        val descriptors = fieldItemActionDescriptors(source, caret = false, caretOffset = {
+            caretReads++
+            0
+        }, labels = labels)
+
+        assertEquals(0, caretReads)
+        assertEquals(listItemActionDescriptors(source, 0, source.length, labels), descriptors)
+    }
 }
