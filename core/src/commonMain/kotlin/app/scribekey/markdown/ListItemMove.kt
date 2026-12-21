@@ -25,6 +25,28 @@ fun moveListItem(source: String, selection: SourceRange, at: Int, by: Int, start
     return if (by in -from..(siblings.lastIndex - from)) list.reordered(siblings, from, from + by, selection) else null
 }
 
+/** Whether the list item at the cursor can move [up] or [down] by one sibling position. */
+data class ListItemMoveAvailability(val up: Boolean, val down: Boolean)
+
+private val NO_LIST_ITEM_MOVE = ListItemMoveAvailability(up = false, down = false)
+
+/**
+ * Whether the list item whose first line holds [at] can move up or down by one sibling position.
+ *
+ * Reads only the cursor's line first so non-list lines return without parsing the whole document.
+ */
+fun canMoveListItem(source: String, at: Int, startsNote: Boolean = true): ListItemMoveAvailability {
+    val offset = at.coerceIn(0, source.length)
+    val cursorLine = parseMarkdownLines(source, offset, offset).lineAt(offset)
+    if (!isListItemLine(source, cursorLine)) return NO_LIST_ITEM_MOVE
+    val list = ListLines(source, parseMarkdown(source, startsNote).lines)
+    val item = list.indexAt(offset)
+    return ListItemMoveAvailability(
+        up = list.previousSibling(item) != null,
+        down = list.nextSibling(item) != null,
+    )
+}
+
 /**
  * Where a dragged item lands when it is dropped on [target]: [by] for [moveListItem], and the
  * sibling block it lands beside, as source offsets, so the surface can draw where it goes.
@@ -97,12 +119,12 @@ private val ITEM_KINDS = setOf(BlockKind.Bullet, BlockKind.Task, BlockKind.Numbe
  * @param end past its last character, excluding the newline after it.
  * @param number the digits and delimiter of a numbered first line, or null.
  */
-private data class ItemBlock(val start: Int, val end: Int, val number: IntRange?)
+internal data class ItemBlock(val start: Int, val end: Int, val number: IntRange?)
 
 /** An item where it lands: its new [start] offset, its [text], and how much its number grew. */
 private data class PlacedBlock(val block: ItemBlock, val start: Int, val text: String, val numberDelta: Int)
 
-private class ListLines(val source: String, val lines: List<MarkdownLine>) {
+internal class ListLines(val source: String, val lines: List<MarkdownLine>) {
 
     fun indexAt(offset: Int): Int = lines.indexOfLast { offset >= it.start }.coerceAtLeast(0)
 
@@ -130,12 +152,12 @@ private class ListLines(val source: String, val lines: List<MarkdownLine>) {
     private fun isSiblingOf(candidate: Int, item: Int): Boolean =
         !isBreak(candidate) && isItem(candidate) && lines[candidate].indent == lines[item].indent
 
-    private fun nextSibling(item: Int): Int? =
+    fun nextSibling(item: Int): Int? =
         blockEnd(item).takeIf { it < lines.size && isSiblingOf(it, item) }
 
     // The nearest line above at the item's depth or shallower decides; a sibling's block must also
     // end exactly here, which is what keeps a child from being read as its parent's sibling.
-    private fun previousSibling(item: Int): Int? {
+    fun previousSibling(item: Int): Int? {
         val above = (item - 1 downTo 0).firstOrNull { isBreak(it) || lines[it].indent <= lines[item].indent }
         return above?.takeIf { isSiblingOf(it, item) && blockEnd(it) == item }
     }
