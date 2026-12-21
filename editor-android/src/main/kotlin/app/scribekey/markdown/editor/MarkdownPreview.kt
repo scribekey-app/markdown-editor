@@ -7,12 +7,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.buildAnnotatedString
 import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.parseMarkdown
+import app.scribekey.markdown.safeLinkUrl
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
 fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
@@ -29,7 +33,14 @@ fun markdownPresentationThemed(
     quote: Color = Color.Unspecified,
 ): AnnotatedString {
     val colors = rememberMarkdownPreviewColors()
-    return markdownPresentation(source, remember(colors, quote) { colors.copy(quote = quote) }, startsNote)
+    val uriHandler = LocalUriHandler.current
+    val openLink: (String) -> Unit = remember(uriHandler) { { url -> runCatching { uriHandler.openUri(url) } } }
+    return markdownPresentation(
+        source,
+        remember(colors, quote) { colors.copy(quote = quote) },
+        startsNote,
+        onLinkClick = openLink,
+    )
 }
 
 @Composable
@@ -44,6 +55,7 @@ fun rememberMarkdownPreviewColors(): MarkdownColors {
             code = scheme.onSurfaceVariant.copy(alpha = 0.18f),
             done = scheme.onSurfaceVariant,
             tag = scheme.tertiary,
+            link = scheme.primary,
         )
     }
 }
@@ -52,6 +64,7 @@ fun markdownPresentation(
     source: AnnotatedString,
     colors: MarkdownColors,
     startsNote: Boolean = true,
+    onLinkClick: ((String) -> Unit)? = null,
 ): AnnotatedString {
     val raw = source.text
     val document = parseMarkdown(raw, startsNote)
@@ -90,6 +103,23 @@ fun markdownPresentation(
             when (style) {
                 is MarkdownStyle.Span -> addStyle(style.style, style.start, style.end)
                 is MarkdownStyle.Paragraph -> addStyle(style.style, style.start, style.end)
+            }
+        }
+        document.links.forEach { link ->
+            val safeUrl = safeLinkUrl(link.url) ?: return@forEach
+            val start = offsets.map(link.labelStart)
+            val end = offsets.map(link.labelEnd)
+            if (end > start && end <= text.length) {
+                addLink(
+                    LinkAnnotation.Url(
+                        url = safeUrl,
+                        linkInteractionListener = onLinkClick?.let { listener ->
+                            LinkInteractionListener { listener(safeUrl) }
+                        },
+                    ),
+                    start,
+                    end,
+                )
             }
         }
         source.spanStyles.forEach { span ->

@@ -7,6 +7,7 @@ import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.MarkdownLine
 import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.TextEdit
+import app.scribekey.markdown.collapsedLinkUrlAtDrawnOffset
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -15,6 +16,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
 
@@ -34,7 +36,8 @@ fun Modifier.taskCheckboxTaps(
     editing: () -> Boolean = { true },
     slots: () -> List<Pair<Int, InlineMark>> = { emptyList() },
     drag: ListItemDrag,
-): Modifier = pointerInput(textState, onFormat) {
+    onLinkClick: ((String) -> Unit)? = null,
+): Modifier = pointerInput(textState, onFormat, onLinkClick) {
     awaitEachGesture {
         val down = awaitFirstDown(
             requireUnconsumed = false,
@@ -57,7 +60,51 @@ fun Modifier.taskCheckboxTaps(
             listGlyphLineAt(source, it, editing(), selection.toSourceRange(), diagrams.asRewrites())
         }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
-        if (item == null) return@awaitEachGesture
+        if (item == null) {
+            if (onLinkClick != null) {
+                val linkAt = { at: Offset ->
+                    layoutResult()?.let { layout ->
+                        val line = layout.getLineForVerticalPosition(at.y)
+                        val withinLine = at.y >= layout.getLineTop(line) &&
+                            at.y <= layout.getLineBottom(line) &&
+                            at.x >= layout.getLineLeft(line) &&
+                            at.x <= layout.getLineRight(line)
+                        if (!withinLine) return@let null
+                        val drawn = withoutSlots(layout.getOffsetForPosition(at), slots())
+                        collapsedLinkUrlAtDrawnOffset(
+                            source = source,
+                            selection = selection.toSourceRange(),
+                            drawnOffset = drawn,
+                            editing = editing(),
+                            diagrams = diagrams.asRewrites(),
+                        )
+                    }
+                }
+                val linkUrl = linkAt(down.position)
+                if (linkUrl != null) {
+                    val slop = viewConfiguration.touchSlop
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (change.changedToUpIgnoreConsumed() &&
+                                (change.position - down.position).getDistance() <= slop &&
+                                textState.text.toString() == source &&
+                                linkAt(change.position) == linkUrl
+                            ) {
+                                change.consume()
+                                onLinkClick(linkUrl)
+                            }
+                            break
+                        }
+                        if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
+                            break
+                        }
+                    }
+                }
+            }
+            return@awaitEachGesture
+        }
         down.consume()
         val rewrites = markerRewrites(source, selection.toSourceRange(), editing(), diagrams.asRewrites())
         val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, withoutSlots(drawn, slots())) }

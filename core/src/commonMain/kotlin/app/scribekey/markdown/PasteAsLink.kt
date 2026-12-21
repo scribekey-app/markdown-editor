@@ -40,7 +40,35 @@ data class LinkSpan(
     val end: Int,
     val text: String,
     val url: String,
-)
+) {
+    /** Index of the first character of the visible label, immediately after `[`. */
+    val labelStart: Int get() = start + 1
+
+    /** Index past the last character of the visible label (the index of `]`). */
+    val labelEnd: Int get() = start + 1 + text.length
+}
+
+/**
+ * [url] trimmed and validated for opening, or null when its scheme is missing, malformed, or not
+ * one of the allowed safe schemes (`http`, `https`, `mailto`).
+ */
+fun safeLinkUrl(url: String): String? {
+    val trimmed = url.trim()
+    if (trimmed.isEmpty() || trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }) return null
+    val colon = trimmed.indexOf(':')
+    if (colon <= 0) return null
+    return when (trimmed.substring(0, colon).lowercase()) {
+        "http", "https" -> {
+            val authorityStart = colon + 3
+            val hasSlashes = trimmed.length > authorityStart &&
+                trimmed[colon + 1] == '/' &&
+                trimmed[colon + 2] == '/'
+            if (hasSlashes && trimmed[authorityStart] != '/') trimmed else null
+        }
+        "mailto" -> if (trimmed.length > colon + 1) trimmed else null
+        else -> null
+    }
+}
 
 /**
  * The markdown link enclosing [selection], or null when the selection is outside any link, spans
@@ -60,9 +88,9 @@ internal fun linkAt(source: CharSequence, selection: SourceRange, document: Mark
         ?.takeIf { selection.min >= 0 && selection.max <= source.length }
         ?.takeUnless { it.kind == BlockKind.Code || it.start < (document.frontmatter?.end ?: 0) }
         ?: return null
-    val codeSpans = document.inline.filter { it.emphasis == Emphasis.Code }
-    return linksOn(source, line, codeSpans).firstOrNull { span ->
-        selection.min >= span.start && selection.max <= span.end
+    return document.links.firstOrNull { span ->
+        span.start >= line.start && span.end <= line.end &&
+            selection.min >= span.start && selection.max <= span.end
     }
 }
 
@@ -80,13 +108,13 @@ private fun touchesLinkOrCode(source: String, selection: SourceRange): Boolean {
  * Every `[text](address)` on [line], read without a regex, skipping any candidate whose delimiter
  * falls inside one of [codeSpans].
  */
-private fun linksOn(
+internal fun linksOn(
     source: CharSequence,
     line: MarkdownLine,
     codeSpans: List<InlineSpan> = emptyList(),
 ): List<LinkSpan> {
     val links = mutableListOf<LinkSpan>()
-    var at = line.start
+    var at = line.markerEnd
     while (at < line.end) {
         val open = source.indexOf('[', at).takeIf { it in at until line.end } ?: break
         val span = if (codeSpans.containsOffset(open)) null else scanLinkFrom(source, open, line.end, codeSpans)
