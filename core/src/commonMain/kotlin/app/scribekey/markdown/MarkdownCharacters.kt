@@ -102,3 +102,42 @@ fun longestFenceRun(text: String): Int {
 
 private const val PHONE_LINE_BREAKS = "\n\u000B\u000C\r\u0085\u2028\u2029"
 private const val MIN_FENCE_TICKS = 3
+
+/**
+ * First index of [target] in `startIndex until endExclusive`, or -1 when absent or the range is
+ * invalid. Reads [this] directly without allocating a subsequence.
+ */
+internal fun CharSequence.indexOfChar(target: Char, startIndex: Int, endExclusive: Int): Int {
+    var found = -1
+    if (startIndex >= 0 && endExclusive <= length) {
+        var i = startIndex
+        while (i < endExclusive && found == -1) {
+            if (this[i] == target) found = i
+            i++
+        }
+    }
+    return found
+}
+
+/**
+ * First index of [target] whose characters all lie in `startIndex until endExclusive`, or -1 when
+ * absent or the range is invalid. Reads [this] directly without allocating a subsequence.
+ */
+internal fun CharSequence.indexOfBounded(target: String, startIndex: Int, endExclusive: Int): Int {
+    var found = -1
+    val lastStart = endExclusive - target.length
+    if (target.isNotEmpty() && startIndex >= 0 && endExclusive <= length) {
+        var i = startIndex
+        while (i <= lastStart && found == -1) {
+            if (matchesAt(target, i)) found = i
+            i++
+        }
+    }
+    return found
+}
+
+private fun CharSequence.matchesAt(target: String, offset: Int): Boolean {
+    var j = 0
+    while (j < target.length && this[offset + j] == target[j]) j++
+    return j == target.length
+}
