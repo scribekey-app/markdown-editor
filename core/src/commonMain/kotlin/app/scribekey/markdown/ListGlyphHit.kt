@@ -16,15 +16,26 @@ fun listGlyphLineAt(
     /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
     startsNote: Boolean = true,
 ): MarkdownLine? {
-    val rewrites = markerRewrites(source, selection, editing, diagrams, startsNote)
+    val document = parseMarkdown(source, startsNote)
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams)
+    return listGlyphLineAt(source, document, rewrites, drawnOffset)
+}
+
+/** [listGlyphLineAt] over a pre-parsed [document] and precomputed [rewrites]. */
+fun listGlyphLineAt(
+    source: String,
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    drawnOffset: Int,
+): MarkdownLine? {
     var shift = 0
     val hit = rewrites.firstOrNull { rewrite ->
         val drawnEnd = rewrite.start + shift + rewrite.replacement.length
         val glyph = GLYPHS.firstOrNull { rewrite.replacement.endsWith(it) }
         shift += rewrite.replacement.length - (rewrite.end - rewrite.start)
         glyph != null && drawnOffset in (drawnEnd - glyph.length) until drawnEnd
-    } ?: return listNumberLineAt(source, sourceOffsetAtDrawn(rewrites, drawnOffset), startsNote)
-    return parseMarkdown(source, startsNote).lineAt(hit.start)
+    } ?: return listNumberLineAt(source, document, sourceOffsetAtDrawn(rewrites, drawnOffset))
+    return document.lineAt(hit.start)
         .takeIf { it.kind == BlockKind.Bullet || it.kind == BlockKind.Task }
 }
 

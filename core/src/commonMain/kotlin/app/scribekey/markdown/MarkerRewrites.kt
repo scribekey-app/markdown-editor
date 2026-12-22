@@ -175,9 +175,21 @@ fun taskToggleAtDrawnOffset(
     /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
     startsNote: Boolean = true,
 ): TextEdit? {
-    var shift = 0
     val document = parseMarkdown(source, startsNote)
-    val taskRewrite = markerRewrites(source, document, selection, editing, diagrams).firstOrNull { rewrite ->
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams)
+    return taskToggleAtDrawnOffset(source, document, rewrites, selection, drawnOffset)
+}
+
+/** [taskToggleAtDrawnOffset] over a pre-parsed [document] and precomputed [rewrites]. */
+fun taskToggleAtDrawnOffset(
+    source: CharSequence,
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    selection: SourceRange,
+    drawnOffset: Int,
+): TextEdit? {
+    var shift = 0
+    val taskRewrite = rewrites.firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {
@@ -190,7 +202,8 @@ fun taskToggleAtDrawnOffset(
         hit
     }
     val line = taskRewrite?.let { document.lineAt(it.start) }
-    val box = line?.let { taskBoxIndex(source, it) }
+    val box = line?.takeIf { it.kind == BlockKind.Task }
+        ?.let { source.indexOf('[', startIndex = it.start).takeIf { i -> i in it.start until it.markerEnd } }
     return if (line == null || box == null) {
         null
     } else {
@@ -219,28 +232,45 @@ fun collapsedLinkUrlAtDrawnOffset(
 ): String? {
     val document = parseMarkdown(source, startsNote)
     if (document.links.isEmpty()) return null
-    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
     val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
-    val offsets = MarkerOffsets(rewrites)
+    return collapsedLinkUrlAtDrawnOffset(document, rewrites, selection, drawnOffset, editing)
+}
+
+/**
+ * [collapsedLinkUrlAtDrawnOffset] over a pre-parsed [document] and precomputed [rewrites],
+ * optionally reusing prebuilt [offsets].
+ */
+fun collapsedLinkUrlAtDrawnOffset(
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    selection: SourceRange,
+    drawnOffset: Int,
+    editing: Boolean = true,
+    offsets: MarkerOffsets? = null,
+): String? {
+    if (document.links.isEmpty()) return null
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max) else emptyList()
+    val resolvedOffsets = offsets ?: MarkerOffsets(rewrites)
     val hit = document.links.firstOrNull { link ->
-        if (editingLines.any { link.start >= it.start && link.start <= it.end }) return@firstOrNull false
-        val drawnStart = offsets.map(link.labelStart)
-        val drawnEnd = offsets.map(link.labelEnd)
-        drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
-    } ?: return null
-    return safeLinkUrl(hit.url)
+        if (editingLines.any { link.start >= it.start && link.start <= it.end }) {
+            false
+        } else {
+            val drawnStart = resolvedOffsets.map(link.labelStart)
+            val drawnEnd = resolvedOffsets.map(link.labelEnd)
+            drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+        }
+    }
+    return hit?.let { safeLinkUrl(it.url) }
 }
 
 /** Read on every caret move, so only the cursor's line is parsed, in place. */
 fun taskToggleAtSourceOffset(source: CharSequence, offset: Int, selection: SourceRange): TextEdit? {
     val line = parseMarkdownLines(source, offset, offset).lineAt(offset)
-    val box = taskBoxIndex(source, line) ?: return null
+    val box = source.indexOf('[', startIndex = line.start)
+        .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
+        ?: return null
     return TextEdit(box + 1, box + 2, if (line.checked) " " else "x", selection)
 }
-
-private fun taskBoxIndex(source: CharSequence, line: MarkdownLine): Int? =
-    source.indexOf('[', startIndex = line.start)
-        .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
 
 /**
  * Source offsets to drawn offsets, once every rewrite has been applied.

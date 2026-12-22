@@ -498,4 +498,160 @@ class MarkerRewritesTest {
             "Expected linear Select All with diagrams under 100ms, got $medianWithDiagrams",
         )
     }
+
+    private fun assertPrecomputedMatchesSource(
+        source: String,
+        document: MarkdownDocument,
+        selection: SourceRange,
+        editing: Boolean,
+        diagrams: List<MarkerRewrite>,
+        startsNote: Boolean,
+    ) {
+        val rewrites = markerRewrites(source, document, selection, editing, diagrams)
+        val drawnLength = source.length + MarkerOffsets(rewrites).delta
+        for (drawnOffset in 0..drawnLength) {
+            assertEquals(
+                taskToggleAtDrawnOffset(source, selection, drawnOffset, editing, diagrams, startsNote),
+                taskToggleAtDrawnOffset(source, document, rewrites, selection, drawnOffset),
+                "taskToggle mismatch drawn=$drawnOffset editing=$editing",
+            )
+            assertEquals(
+                listGlyphLineAt(source, drawnOffset, editing, selection, diagrams, startsNote),
+                listGlyphLineAt(source, document, rewrites, drawnOffset),
+                "listGlyphLineAt mismatch drawn=$drawnOffset editing=$editing",
+            )
+        }
+    }
+
+    @Test
+    fun `precomputed taskToggleAtDrawnOffset listGlyphLineAt and listNumberLineAt match source overloads`() {
+        val source = """
+            ---
+            title: Plan
+            ---
+            # Heading **bold**
+            - [ ] first task
+              - [x] nested task
+            - bullet item
+            1. numbered dot
+            2) numbered paren
+            ```mermaid
+            graph TD
+            A-->B
+            ```
+            - [ ] task after diagram
+            plain text
+        """.trimIndent()
+        val fenceStart = source.indexOf("```mermaid")
+        val fenceEnd = source.indexOf("```", fenceStart + 3) + 3
+        val diagram = listOf(MarkerRewrite(fenceStart, fenceEnd, " "))
+        val taskStart = source.indexOf("- [ ] first")
+        val selections = listOf(
+            SourceRange(0),
+            SourceRange(taskStart + 2), // cursor inside task marker
+            SourceRange(taskStart + 7), // cursor in task text
+            SourceRange(source.length),
+        )
+        val configs = listOf(false to emptyList(), false to diagram, true to emptyList(), true to diagram)
+        for (startsNote in listOf(true, false)) {
+            val document = parseMarkdown(source, startsNote)
+            for (at in 0..source.length step 3) {
+                assertEquals(
+                    listNumberLineAt(source, at, startsNote),
+                    listNumberLineAt(source, document, at),
+                )
+            }
+            for ((editing, diagrams) in configs) {
+                selections.forEach { selection ->
+                    assertPrecomputedMatchesSource(source, document, selection, editing, diagrams, startsNote)
+                }
+            }
+        }
+    }
+
+    private fun buildBenchmarkNoteWithLinks(lineCount: Int): String = buildString {
+        for (i in 0 until lineCount) {
+            if (i > 0) append('\n')
+            when (i % 4) {
+                0 -> append("- [ ] Task $i with **bold$i** and [docs $i](https://example.com/$i)")
+                1 -> append("- Bullet $i with _italic${i}_ and ==mark$i==")
+                2 -> append("1. Numbered $i with ~~strike$i~~ and `code$i`")
+                else -> append("Plain paragraph $i linking [guide $i](https://scribekey.app/$i) here")
+            }
+        }
+    }
+
+    private fun runBaselineTouchHitTest(
+        source: String,
+        selection: SourceRange,
+        linkDrawnOffset: Int,
+        plainDrawnOffset: Int,
+    ): Int {
+        val t1 = taskToggleAtDrawnOffset(source, selection, linkDrawnOffset, editing = true)
+        val t2 = taskToggleAtDrawnOffset(source, selection, plainDrawnOffset, editing = true)
+        val glyph = listGlyphLineAt(source, linkDrawnOffset, editing = true, selection = selection)
+        val linkDown = collapsedLinkUrlAtDrawnOffset(source, selection, linkDrawnOffset, editing = true)
+        val linkUp = collapsedLinkUrlAtDrawnOffset(source, selection, linkDrawnOffset, editing = true)
+        return (t1?.start ?: 0) + (t2?.start ?: 0) + (glyph?.start ?: 0) +
+            (linkDown?.length ?: 0) + (linkUp?.length ?: 0)
+    }
+
+    private fun runPrecomputedTouchHitTest(
+        source: String,
+        selection: SourceRange,
+        linkDrawnOffset: Int,
+        plainDrawnOffset: Int,
+    ): Int {
+        val document = parseMarkdown(source)
+        val rewrites = markerRewrites(source, document, selection, editing = true)
+        val offsets = MarkerOffsets(rewrites)
+        val t1 = taskToggleAtDrawnOffset(source, document, rewrites, selection, linkDrawnOffset)
+        val t2 = taskToggleAtDrawnOffset(source, document, rewrites, selection, plainDrawnOffset)
+        val glyph = listGlyphLineAt(source, document, rewrites, linkDrawnOffset)
+        val linkDown = collapsedLinkUrlAtDrawnOffset(
+            document, rewrites, selection, linkDrawnOffset, editing = true, offsets = offsets,
+        )
+        val linkUp = collapsedLinkUrlAtDrawnOffset(
+            document, rewrites, selection, linkDrawnOffset, editing = true, offsets = offsets,
+        )
+        return (t1?.start ?: 0) + (t2?.start ?: 0) + (glyph?.start ?: 0) +
+            (linkDown?.length ?: 0) + (linkUp?.length ?: 0)
+    }
+
+    @Test
+    fun `precomputed touch hit-test sequence is at least 3x faster than repeated parses`() {
+        val source = buildBenchmarkNoteWithLinks(lineCount = 400)
+        val selection = SourceRange(source.length)
+        val probeDoc = parseMarkdown(source)
+        val probeOffsets = MarkerOffsets(markerRewrites(source, probeDoc, selection, editing = true))
+        val linkDrawnOffset = probeOffsets.map(probeDoc.links.last().labelStart)
+        val plainDrawnOffset = (linkDrawnOffset - 3).coerceAtLeast(0)
+
+        var baselineSink = 0
+        var optimizedSink = 0
+        // Interleave warmups and samples so JIT compilation and CPU load affect both paths equally.
+        repeat(8) {
+            baselineSink += runBaselineTouchHitTest(source, selection, linkDrawnOffset, plainDrawnOffset)
+            optimizedSink += runPrecomputedTouchHitTest(source, selection, linkDrawnOffset, plainDrawnOffset)
+        }
+        val baselineTimings = ArrayList<Duration>(15)
+        val optimizedTimings = ArrayList<Duration>(15)
+        repeat(15) {
+            baselineTimings += measureTime {
+                baselineSink += runBaselineTouchHitTest(source, selection, linkDrawnOffset, plainDrawnOffset)
+            }
+            optimizedTimings += measureTime {
+                optimizedSink += runPrecomputedTouchHitTest(source, selection, linkDrawnOffset, plainDrawnOffset)
+            }
+        }
+        assertEquals(baselineSink, optimizedSink)
+        val baseline = baselineTimings.sorted()[baselineTimings.size / 2]
+        val optimized = optimizedTimings.sorted()[optimizedTimings.size / 2]
+        val speedup = baseline.inWholeNanoseconds.toDouble() / optimized.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
+        println("Touch hit-test benchmark (400 lines): baseline=$baseline, optimized=$optimized, speedup=${speedup}x")
+        assertTrue(
+            speedup >= 3.0,
+            "Expected >= 3.0x speedup, got ${speedup}x (baseline=$baseline, optimized=$optimized)",
+        )
+    }
 }

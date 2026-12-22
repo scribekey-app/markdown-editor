@@ -148,4 +148,67 @@ class MarkdownLinksTest {
             collapsedLinkUrlAtDrawnOffset(source, SourceRange(0), drawnOffset = 5, editing = false),
         )
     }
+
+    private fun assertCollapsedLinksMatch(
+        source: String,
+        document: MarkdownDocument,
+        selection: SourceRange,
+        editing: Boolean,
+        diagrams: List<MarkerRewrite>,
+        startsNote: Boolean,
+        quotes: Boolean,
+    ) {
+        val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
+        val offsets = MarkerOffsets(rewrites)
+        val drawnLength = source.length + offsets.delta
+        for (drawnOffset in 0..drawnLength) {
+            val expected = collapsedLinkUrlAtDrawnOffset(
+                source, selection, drawnOffset, editing, diagrams, startsNote, quotes,
+            )
+            assertEquals(
+                expected,
+                collapsedLinkUrlAtDrawnOffset(document, rewrites, selection, drawnOffset, editing),
+            )
+            assertEquals(
+                expected,
+                collapsedLinkUrlAtDrawnOffset(document, rewrites, selection, drawnOffset, editing, offsets),
+            )
+        }
+    }
+
+    @Test
+    fun `precomputed collapsedLinkUrlAtDrawnOffset matches source overload with and without offsets`() {
+        val source = """
+            ---
+            ref: [fm](https://frontmatter.example)
+            ---
+            - [ ] See [docs](https://scribekey.app) and [bad](javascript:alert(1))
+            > Quoted [guide](https://scribekey.app/guide)
+            ```mermaid
+            graph TD
+            A-->B
+            ```
+            Tail [mail](mailto:hi@scribekey.app)
+        """.trimIndent()
+        val fenceStart = source.indexOf("```mermaid")
+        val fenceEnd = source.indexOf("```", fenceStart + 3) + 3
+        val diagram = listOf(MarkerRewrite(fenceStart, fenceEnd, " "))
+        val firstLinkLine = source.indexOf("- [ ] See")
+        val selections = listOf(
+            SourceRange(0),
+            SourceRange(firstLinkLine + 10),
+            SourceRange(source.length),
+        )
+        val modes = listOf(false to false, false to true, true to false, true to true)
+        for (startsNote in listOf(true, false)) {
+            val document = parseMarkdown(source, startsNote)
+            for ((editing, quotes) in modes) {
+                for (diagrams in listOf(emptyList(), diagram)) {
+                    selections.forEach { selection ->
+                        assertCollapsedLinksMatch(source, document, selection, editing, diagrams, startsNote, quotes)
+                    }
+                }
+            }
+        }
+    }
 }
