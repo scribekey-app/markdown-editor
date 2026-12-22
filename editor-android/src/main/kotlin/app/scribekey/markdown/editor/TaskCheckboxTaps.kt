@@ -15,7 +15,9 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,7 +48,7 @@ fun Modifier.taskCheckboxTaps(
         val source = textState.text.toString()
         val selection = textState.selection
         val diagrams = drag.diagrams(source)
-        val drawnAt = { at: Offset -> layoutResult()?.getOffsetForPosition(at)?.let { withoutSlots(it, slots()) } }
+        val drawnAt = { at: Offset -> drawnOffsetAt(layoutResult(), at, slots()) }
         // The box is at the line's start, so a tap up to the reach to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - drag.reach.toPx()).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
@@ -61,46 +63,11 @@ fun Modifier.taskCheckboxTaps(
         }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) {
-            if (onLinkClick != null) {
-                val linkAt = { at: Offset ->
-                    layoutResult()?.let { layout ->
-                        val line = layout.getLineForVerticalPosition(at.y)
-                        val withinLine = at.y >= layout.getLineTop(line) &&
-                            at.y <= layout.getLineBottom(line) &&
-                            at.x >= layout.getLineLeft(line) &&
-                            at.x <= layout.getLineRight(line)
-                        if (!withinLine) return@let null
-                        val drawn = withoutSlots(layout.getOffsetForPosition(at), slots())
-                        collapsedLinkUrlAtDrawnOffset(
-                            source = source,
-                            selection = selection.toSourceRange(),
-                            drawnOffset = drawn,
-                            editing = editing(),
-                            diagrams = diagrams.asRewrites(),
-                        )
-                    }
-                }
-                val linkUrl = linkAt(down.position)
-                if (linkUrl != null) {
-                    val slop = viewConfiguration.touchSlop
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (change.changedToUpIgnoreConsumed() &&
-                                (change.position - down.position).getDistance() <= slop &&
-                                textState.text.toString() == source &&
-                                linkAt(change.position) == linkUrl
-                            ) {
-                                change.consume()
-                                onLinkClick(linkUrl)
-                            }
-                            break
-                        }
-                        if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
-                            break
-                        }
-                    }
+            awaitLinkTap(down, source, textState, onLinkClick) { at ->
+                linkDrawnOffsetAt(layoutResult(), at, slots())?.let { drawn ->
+                    collapsedLinkUrlAtDrawnOffset(
+                        source, selection.toSourceRange(), drawn, editing(), diagrams.asRewrites(),
+                    )
                 }
             }
             return@awaitEachGesture
@@ -129,6 +96,58 @@ fun Modifier.taskCheckboxTaps(
         }
     }
 }.listItemDropLine(drag)
+
+private fun drawnOffsetAt(
+    layout: TextLayoutResult?,
+    at: Offset,
+    slots: List<Pair<Int, InlineMark>>,
+): Int? = layout?.getOffsetForPosition(at)?.let { withoutSlots(it, slots) }
+
+private fun linkDrawnOffsetAt(
+    layout: TextLayoutResult?,
+    at: Offset,
+    slots: List<Pair<Int, InlineMark>>,
+): Int? = layout?.takeIf { it.isWithinLineBounds(at) }?.let { withoutSlots(it.getOffsetForPosition(at), slots) }
+
+private fun TextLayoutResult.isWithinLineBounds(at: Offset): Boolean {
+    val line = getLineForVerticalPosition(at.y)
+    val withinY = at.y >= getLineTop(line) && at.y <= getLineBottom(line)
+    val withinX = at.x >= getLineLeft(line) && at.x <= getLineRight(line)
+    return withinY && withinX
+}
+
+private suspend fun AwaitPointerEventScope.awaitLinkTap(
+    down: PointerInputChange,
+    source: String,
+    textState: TextFieldState,
+    onLinkClick: ((String) -> Unit)?,
+    linkAt: (Offset) -> String?,
+) {
+    val onClick = onLinkClick ?: return
+    val linkUrl = linkAt(down.position) ?: return
+    val slop = viewConfiguration.touchSlop
+    var tracking = true
+    while (tracking) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.firstOrNull { it.id == down.id }
+        when {
+            change == null -> tracking = false
+            !change.pressed -> {
+                val validTap = change.changedToUpIgnoreConsumed() &&
+                    (change.position - down.position).getDistance() <= slop &&
+                    textState.text.toString() == source
+                if (validTap && linkAt(change.position) == linkUrl) {
+                    change.consume()
+                    onClick(linkUrl)
+                }
+                tracking = false
+            }
+            event.changes.size > 1 || (change.position - down.position).getDistance() > slop -> {
+                tracking = false
+            }
+        }
+    }
+}
 
 /**
  * Where the caret goes for a tap on [item]'s glyph, which the consumed down took from the field. A

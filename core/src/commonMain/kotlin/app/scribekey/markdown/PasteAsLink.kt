@@ -54,9 +54,8 @@ data class LinkSpan(
  */
 fun safeLinkUrl(url: String): String? {
     val trimmed = url.trim()
-    if (trimmed.isEmpty() || trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }) return null
     val colon = trimmed.indexOf(':')
-    if (colon <= 0) return null
+    if (colon <= 0 || trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }) return null
     return when (trimmed.substring(0, colon).lowercase()) {
         "http", "https" -> {
             val authorityStart = colon + 3
@@ -102,6 +101,26 @@ private fun touchesLinkOrCode(source: String, selection: SourceRange): Boolean {
     return line.kind == BlockKind.Code ||
         codeSpans.any { overlaps(it.start, it.end) } ||
         linksOn(source, line, codeSpans).any { overlaps(it.start, it.end) }
+}
+
+internal fun parseLinks(
+    source: CharSequence,
+    lines: List<MarkdownLine>,
+    codeSpans: List<InlineSpan>,
+    frontmatterEnd: Int,
+): List<LinkSpan> {
+    if (source.indexOf('[') == -1) return emptyList()
+    val links = mutableListOf<LinkSpan>()
+    var codeIndex = 0
+    for (line in lines) {
+        if (line.kind == BlockKind.Code || line.start < frontmatterEnd) continue
+        while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
+        var lineCodeEnd = codeIndex
+        while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
+        val lineCodeSpans = if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
+        links += linksOn(source, line, lineCodeSpans)
+    }
+    return links
 }
 
 /**
