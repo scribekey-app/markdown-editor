@@ -35,12 +35,15 @@ fun markdownPresentationThemed(
     val colors = rememberMarkdownPreviewColors()
     val uriHandler = LocalUriHandler.current
     val openLink: (String) -> Unit = remember(uriHandler) { { url -> runCatching { uriHandler.openUri(url) } } }
-    return markdownPresentation(
-        source,
-        remember(colors, quote) { colors.copy(quote = quote) },
-        startsNote,
-        onLinkClick = openLink,
-    )
+    val themedColors = remember(colors, quote) { colors.copy(quote = quote) }
+    return remember(source, themedColors, startsNote, openLink) {
+        markdownPresentation(
+            source,
+            themedColors,
+            startsNote,
+            onLinkClick = openLink,
+        )
+    }
 }
 
 @Composable
