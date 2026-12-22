@@ -12,6 +12,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.buildAnnotatedString
+import app.scribekey.markdown.LinkSpan
 import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
@@ -115,7 +116,7 @@ fun markdownPresentation(
 }
 
 private fun AnnotatedString.Builder.addMarkdownLinks(
-    links: List<app.scribekey.markdown.LinkSpan>,
+    links: List<LinkSpan>,
     offsets: MarkerOffsets,
     textLength: Int,
     onLinkClick: ((String) -> Unit)?,

@@ -103,26 +103,6 @@ private fun touchesLinkOrCode(source: String, selection: SourceRange): Boolean {
         linksOn(source, line, codeSpans).any { overlaps(it.start, it.end) }
 }
 
-internal fun parseLinks(
-    source: CharSequence,
-    lines: List<MarkdownLine>,
-    codeSpans: List<InlineSpan>,
-    frontmatterEnd: Int,
-): List<LinkSpan> {
-    if (source.indexOf('[') == -1) return emptyList()
-    val links = mutableListOf<LinkSpan>()
-    var codeIndex = 0
-    for (line in lines) {
-        if (line.kind == BlockKind.Code || line.start < frontmatterEnd) continue
-        while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
-        var lineCodeEnd = codeIndex
-        while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
-        val lineCodeSpans = if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
-        links += linksOn(source, line, lineCodeSpans)
-    }
-    return links
-}
-
 /**
  * Every `[text](address)` on [line], read without a regex, skipping any candidate whose delimiter
  * falls inside one of [codeSpans].
