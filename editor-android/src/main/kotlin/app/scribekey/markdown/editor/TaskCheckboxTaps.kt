@@ -1,15 +1,9 @@
 package app.scribekey.markdown.editor
 
-import app.scribekey.markdown.sourceOffsetAtDrawn
-import app.scribekey.markdown.listGlyphLineAt
-import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.MarkdownLine
-import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.TextEdit
-import app.scribekey.markdown.collapsedLinkUrlAtDrawnOffset
-import app.scribekey.markdown.markerRewrites
-import app.scribekey.markdown.taskToggleAtDrawnOffset
+import app.scribekey.markdown.moveListItem
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.input.TextFieldState
@@ -46,42 +40,35 @@ fun Modifier.taskCheckboxTaps(
             pass = PointerEventPass.Initial,
         )
         val source = textState.text.toString()
-        val selection = textState.selection.toSourceRange()
-        val diagrams = drag.diagrams(source).asRewrites()
+        val snapshot = EditorGestureSnapshot.create(
+            source = source,
+            selection = textState.selection.toSourceRange(),
+            editing = editing(),
+            diagrams = drag.diagrams(source).asRewrites(),
+        )
         val drawnAt = { at: Offset -> layoutResult()?.getOffsetForPosition(at)?.let { withoutSlots(it, slots()) } }
         // The box is at the line's start, so a tap up to the reach to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - drag.reach.toPx()).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
-                drawnAt(point)?.let { taskToggleAtDrawnOffset(source, selection, it, editing(), diagrams) }
+                drawnAt(point)?.let(snapshot::taskToggleAt)
             }
         }
         val edit = toggleAt(down.position)
-        val glyph = drawnAt(down.position)?.let { listGlyphLineAt(source, it, editing(), selection, diagrams) }
-        val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
+        val glyph = drawnAt(down.position)?.let(snapshot::listGlyphLineAt)
+        val item = glyph ?: edit?.let { snapshot.lineAt(it.start) }
         if (item == null) {
             // Edit mode taps place the caret; only read-only mode opens a collapsed link on one tap.
-            if (onLinkClick != null && shouldInterceptCollapsedLinkTap(drag.editable, editing())) {
-                val linkAt = { at: Offset ->
-                    linkUrlAt(at, layoutResult()) { rawOffset ->
-                        collapsedLinkUrlAtDrawnOffset(
-                            source = source,
-                            selection = selection,
-                            drawnOffset = withoutSlots(rawOffset, slots()),
-                            editing = editing(),
-                            diagrams = diagrams,
-                        )
-                    }
-                }
-                val linkUrl = linkAt(down.position)
-                if (linkUrl != null && awaitCollapsedLinkTap(down, source, textState, linkUrl, linkAt)) {
-                    onLinkClick(linkUrl)
-                }
+            if (
+                onLinkClick != null &&
+                shouldInterceptCollapsedLinkTap(drag.editable, snapshot.editing) &&
+                snapshot.document.links.isNotEmpty()
+            ) {
+                awaitCollapsedLinkTap(down, textState, snapshot, layoutResult, slots, onLinkClick)
             }
             return@awaitEachGesture
         }
         down.consume()
-        val rewrites = markerRewrites(source, selection, editing(), diagrams)
-        val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, withoutSlots(drawn, slots())) }
+        val toSource = { drawn: Int -> snapshot.toSource(drawn, slots()) }
         // Only the glyph itself drags; a press within the reach beside it is a tap, as it always was.
         val press = awaitGlyphPress(down, drag, draggable = glyph != null) { at ->
             layoutResult()?.takeIf { textState.text.toString() == source }
@@ -94,47 +81,48 @@ fun Modifier.taskCheckboxTaps(
     }
 }.listItemDropLine(drag)
 
-private fun linkUrlAt(
+private fun collapsedLinkAt(
     at: Offset,
-    layout: TextLayoutResult?,
-    resolve: (Int) -> String?,
-): String? {
-    if (layout == null) return null
+    layoutResult: () -> TextLayoutResult?,
+    slots: () -> List<Pair<Int, InlineMark>>,
+    snapshot: EditorGestureSnapshot,
+): String? = layoutResult()?.let { layout ->
     val line = layout.getLineForVerticalPosition(at.y)
     val withinVertical = at.y >= layout.getLineTop(line) && at.y <= layout.getLineBottom(line)
     val withinHorizontal = at.x >= layout.getLineLeft(line) && at.x <= layout.getLineRight(line)
-    return if (withinVertical && withinHorizontal) resolve(layout.getOffsetForPosition(at)) else null
+    if (!withinVertical || !withinHorizontal) return@let null
+    snapshot.collapsedLinkUrlAt(withoutSlots(layout.getOffsetForPosition(at), slots()))
 }
 
 private suspend fun AwaitPointerEventScope.awaitCollapsedLinkTap(
     down: PointerInputChange,
-    source: String,
     textState: TextFieldState,
-    linkUrl: String,
-    linkAt: (Offset) -> String?,
-): Boolean {
+    snapshot: EditorGestureSnapshot,
+    layoutResult: () -> TextLayoutResult?,
+    slots: () -> List<Pair<Int, InlineMark>>,
+    onLinkClick: (String) -> Unit,
+) {
+    val linkUrl = collapsedLinkAt(down.position, layoutResult, slots, snapshot) ?: return
     val slop = viewConfiguration.touchSlop
     var tracking = true
-    var tapped = false
     while (tracking) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         val change = event.changes.firstOrNull { it.id == down.id }
-        if (change == null) {
-            tracking = false
-        } else if (!change.pressed) {
-            val withinSlop = change.changedToUpIgnoreConsumed() &&
-                (change.position - down.position).getDistance() <= slop
-            val stillSameLink = textState.text.toString() == source && linkAt(change.position) == linkUrl
-            if (withinSlop && stillSameLink) {
+        val movedTooFar = change == null || event.changes.size > 1 ||
+            (change.position - down.position).getDistance() > slop
+        if (change != null && !change.pressed) {
+            val validRelease = change.changedToUpIgnoreConsumed() && !movedTooFar
+            val sameLink = textState.text.toString() == snapshot.source &&
+                collapsedLinkAt(change.position, layoutResult, slots, snapshot) == linkUrl
+            if (validRelease && sameLink) {
                 change.consume()
-                tapped = true
+                onLinkClick(linkUrl)
             }
             tracking = false
-        } else if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
+        } else if (movedTooFar) {
             tracking = false
         }
     }
-    return tapped
 }
 
 private fun applyGlyphPress(

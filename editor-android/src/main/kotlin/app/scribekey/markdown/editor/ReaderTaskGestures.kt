@@ -4,12 +4,11 @@
 
 package app.scribekey.markdown.editor
 
-import app.scribekey.markdown.sourceOffsetAtDrawn
-import app.scribekey.markdown.listGlyphLineAt
-import app.scribekey.markdown.moveListItem
+import app.scribekey.markdown.MarkdownDocument
+import app.scribekey.markdown.MarkerRewrite
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.TextEdit
-import app.scribekey.markdown.markerRewrites
+import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.taskToggleAtDrawnOffset
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -45,6 +44,16 @@ fun readerTaskToggle(partText: String, partStart: Int, drawnOffset: Int, startsN
     taskToggleAtDrawnOffset(partText, SourceRange(0), drawnOffset, editing = false, startsNote = startsNote)
         ?.let { it.copy(start = it.start + partStart, end = it.end + partStart) }
 
+/** [readerTaskToggle] over a pre-parsed [document] and precomputed [rewrites]. */
+fun readerTaskToggle(
+    partText: String,
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    partStart: Int,
+    drawnOffset: Int,
+): TextEdit? = taskToggleAtDrawnOffset(partText, document, rewrites, SourceRange(0), drawnOffset)
+    ?.let { it.copy(start = it.start + partStart, end = it.end + partStart) }
+
 /**
  * One gesture detector for a reader part. A down on a bullet or a box is consumed: a tap on a box
  * ticks it on a release over the same box, and a long press drags the item to a sibling's place.
@@ -61,19 +70,19 @@ internal fun Modifier.readerTaskGestures(
     style: EditorStyle,
 ): Modifier = pointerInput(partText, partStart, startsNote, onEdit) {
     val reach = taskBoxReach(editing = false, style).toPx()
-    val rewrites = markerRewrites(partText, SourceRange(0), editing = false, startsNote = startsNote)
-    val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, drawn) }
+    val snapshot = ReaderGestureSnapshot.create(partText, partStart, startsNote)
+    val toSource = snapshot::toSource
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         // The box is at the line's start, so a tap up to [reach] to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - reach).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
-                layout()?.getOffsetForPosition(point)?.let { readerTaskToggle(partText, partStart, it, startsNote) }
+                layout()?.getOffsetForPosition(point)?.let(snapshot::taskToggleAt)
             }
         }
         val edit = toggleAt(down.position)
         val glyph = layout()?.let {
-            listGlyphLineAt(partText, it.getOffsetForPosition(down.position), startsNote = startsNote)?.start
+            snapshot.listGlyphLineAt(it.getOffsetForPosition(down.position))?.start
         }
         val item = glyph ?: edit?.let { it.start - partStart }
         // A down off a glyph belongs to selection.
