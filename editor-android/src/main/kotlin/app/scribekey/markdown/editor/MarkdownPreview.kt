@@ -105,27 +105,36 @@ fun markdownPresentation(
                 is MarkdownStyle.Paragraph -> addStyle(style.style, style.start, style.end)
             }
         }
-        document.links.forEach { link ->
-            val safeUrl = safeLinkUrl(link.url) ?: return@forEach
-            val start = offsets.map(link.labelStart)
-            val end = offsets.map(link.labelEnd)
-            if (end > start && end <= text.length) {
-                addLink(
-                    LinkAnnotation.Url(
-                        url = safeUrl,
-                        linkInteractionListener = onLinkClick?.let { listener ->
-                            LinkInteractionListener { listener(safeUrl) }
-                        },
-                    ),
-                    start,
-                    end,
-                )
-            }
-        }
+        addMarkdownLinks(document.links, offsets, text.length, onLinkClick)
         source.spanStyles.forEach { span ->
             val start = offsets.map(span.start)
             val end = offsets.map(span.end)
             if (end > start) addStyle(span.item, start, end)
+        }
+    }
+}
+
+private fun AnnotatedString.Builder.addMarkdownLinks(
+    links: List<app.scribekey.markdown.LinkSpan>,
+    offsets: MarkerOffsets,
+    textLength: Int,
+    onLinkClick: ((String) -> Unit)?,
+) {
+    links.forEach { link ->
+        val safeUrl = safeLinkUrl(link.url) ?: return@forEach
+        val start = offsets.map(link.labelStart)
+        val end = offsets.map(link.labelEnd)
+        if (end > start && end <= textLength) {
+            addLink(
+                LinkAnnotation.Url(
+                    url = safeUrl,
+                    linkInteractionListener = onLinkClick?.let { listener ->
+                        LinkInteractionListener { listener(safeUrl) }
+                    },
+                ),
+                start,
+                end,
+            )
         }
     }
 }
