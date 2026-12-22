@@ -13,6 +13,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.buildAnnotatedString
 import app.scribekey.markdown.MarkerOffsets
+import app.scribekey.markdown.MarkerRewrite
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.parseMarkdown
@@ -87,19 +88,7 @@ fun markdownPresentation(
         offsets,
         colors,
     )
-    val text = if (rewrites.isEmpty()) {
-        raw
-    } else {
-        buildString((raw.length + offsets.delta).coerceAtLeast(0)) {
-            var cursor = 0
-            rewrites.forEach { rewrite ->
-                append(raw, cursor, rewrite.start)
-                append(rewrite.replacement)
-                cursor = rewrite.end
-            }
-            append(raw, cursor, raw.length)
-        }
-    }
+    val text = rewriteText(raw, rewrites, offsets)
     return buildAnnotatedString {
         append(text)
         styles.forEach { style ->
@@ -132,3 +121,18 @@ fun markdownPresentation(
         }
     }
 }
+
+private fun rewriteText(raw: String, rewrites: List<MarkerRewrite>, offsets: MarkerOffsets): String =
+    if (rewrites.isEmpty()) {
+        raw
+    } else {
+        buildString((raw.length + offsets.delta).coerceAtLeast(0)) {
+            var cursor = 0
+            rewrites.forEach { rewrite ->
+                append(raw, cursor, rewrite.start)
+                append(rewrite.replacement)
+                cursor = rewrite.end
+            }
+            append(raw, cursor, raw.length)
+        }
+    }

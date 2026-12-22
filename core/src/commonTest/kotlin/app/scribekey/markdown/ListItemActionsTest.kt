@@ -111,7 +111,14 @@ class ListItemActionsTest {
             "# Plan\n- [ ] milk\n- [x] eggs\n- bread",
             "1. first\n2. second\n3. third",
             "1) alpha\n2) beta\n3) gamma",
-            "- parent one\n  - child a\n  - child b\n- parent two\n  - [ ] nested task\n  - [x] nested done",
+            """
+                - parent one
+                  - child a
+                  - child b
+                - parent two
+                  - [ ] nested task
+                  - [x] nested done
+            """.trimIndent(),
             (1..45).joinToString("\n") { "- [ ] item $it" },
         )
         for (source in cases) {

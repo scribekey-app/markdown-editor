@@ -227,8 +227,8 @@ fun collapsedLinkUrlAtDrawnOffset(
         val drawnStart = offsets.map(link.labelStart)
         val drawnEnd = offsets.map(link.labelEnd)
         drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
-    } ?: return null
-    return safeLinkUrl(hit.url)
+    }
+    return hit?.let { safeLinkUrl(it.url) }
 }
 
 /** Read on every caret move, so only the cursor's line is parsed, in place. */
