@@ -60,41 +60,8 @@ fun markerRewrites(
 ): List<MarkerRewrite> {
     val markers = markdownMarkerRewrites(source, document, selection, editing, quotes)
     if (diagrams.isEmpty()) return markers
-    val outside = filterOutsideDiagrams(markers, diagrams)
+    val outside = RewriteIntervalFilter.outsideDiagrams(markers, diagrams)
     return (outside + diagrams).sortedBy { it.start }
-}
-
-private fun filterOutsideDiagrams(
-    markers: List<MarkerRewrite>,
-    diagrams: List<MarkerRewrite>,
-): List<MarkerRewrite> {
-    if (markers.isEmpty()) return emptyList()
-    val sorted = if (diagrams.size <= 1) diagrams else diagrams.sortedBy { it.start }
-    val mergedStarts = IntArray(sorted.size)
-    val mergedEnds = IntArray(sorted.size)
-    var mergedCount = 0
-    for (diagram in sorted) {
-        if (mergedCount > 0 && diagram.start <= mergedEnds[mergedCount - 1]) {
-            if (diagram.end > mergedEnds[mergedCount - 1]) {
-                mergedEnds[mergedCount - 1] = diagram.end
-            }
-        } else {
-            mergedStarts[mergedCount] = diagram.start
-            mergedEnds[mergedCount] = diagram.end
-            mergedCount++
-        }
-    }
-    val outside = ArrayList<MarkerRewrite>(markers.size)
-    var diagramIndex = 0
-    for (marker in markers) {
-        while (diagramIndex < mergedCount && mergedEnds[diagramIndex] <= marker.start) {
-            diagramIndex++
-        }
-        if (diagramIndex == mergedCount || mergedStarts[diagramIndex] >= marker.end) {
-            outside += marker
-        }
-    }
-    return outside
 }
 
 private fun markdownMarkerRewrites(
@@ -119,14 +86,14 @@ private fun markdownMarkerRewrites(
         }
     }
     val linkDelimiters = document.links
-        .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+        .filterNot { link -> hasEditingRange && link.start in editingStart..editingEnd }
         .flatMap {
             listOf(
                 MarkerRewrite(it.start, it.labelStart, ""),
                 MarkerRewrite(it.labelEnd, it.end, ""),
             )
         }
-    val delimiters = document.inline
+    val rawDelimiters = document.inline
         .filterNot { span -> hasEditingRange && span.start in editingStart..editingEnd }
         .flatMap {
             listOf(
@@ -134,8 +101,62 @@ private fun markdownMarkerRewrites(
                 MarkerRewrite(it.end - it.markerLength, it.end, ""),
             )
         }
-        .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+    val delimiters = RewriteIntervalFilter.outsideSortedIntervals(rawDelimiters, linkDelimiters)
     return (blocks + delimiters + linkDelimiters).sortedBy { it.start }
+}
+
+private object RewriteIntervalFilter {
+    fun outsideDiagrams(
+        markers: List<MarkerRewrite>,
+        diagrams: List<MarkerRewrite>,
+    ): List<MarkerRewrite> {
+        if (markers.isEmpty()) return emptyList()
+        val sorted = if (diagrams.size <= 1) diagrams else diagrams.sortedBy { it.start }
+        val mergedStarts = IntArray(sorted.size)
+        val mergedEnds = IntArray(sorted.size)
+        var mergedCount = 0
+        for (diagram in sorted) {
+            if (mergedCount > 0 && diagram.start <= mergedEnds[mergedCount - 1]) {
+                if (diagram.end > mergedEnds[mergedCount - 1]) {
+                    mergedEnds[mergedCount - 1] = diagram.end
+                }
+            } else {
+                mergedStarts[mergedCount] = diagram.start
+                mergedEnds[mergedCount] = diagram.end
+                mergedCount++
+            }
+        }
+        val outside = ArrayList<MarkerRewrite>(markers.size)
+        var diagramIndex = 0
+        for (marker in markers) {
+            while (diagramIndex < mergedCount && mergedEnds[diagramIndex] <= marker.start) {
+                diagramIndex++
+            }
+            if (diagramIndex == mergedCount || mergedStarts[diagramIndex] >= marker.end) {
+                outside += marker
+            }
+        }
+        return outside
+    }
+
+    fun outsideSortedIntervals(
+        delimiters: List<MarkerRewrite>,
+        intervals: List<MarkerRewrite>,
+    ): List<MarkerRewrite> {
+        if (delimiters.isEmpty() || intervals.isEmpty()) return delimiters
+        val sorted = delimiters.sortedBy { it.start }
+        val kept = ArrayList<MarkerRewrite>(sorted.size)
+        var intervalIndex = 0
+        for (delimiter in sorted) {
+            while (intervalIndex < intervals.size && intervals[intervalIndex].end <= delimiter.start) {
+                intervalIndex++
+            }
+            if (intervalIndex == intervals.size || intervals[intervalIndex].start >= delimiter.end) {
+                kept += delimiter
+            }
+        }
+        return kept
+    }
 }
 
 /** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
@@ -250,9 +271,12 @@ fun collapsedLinkUrlAtDrawnOffset(
 ): String? {
     if (document.links.isEmpty()) return null
     val editingLines = if (editing) document.linesIn(selection.min, selection.max) else emptyList()
+    val hasEditingRange = editingLines.isNotEmpty()
+    val editingStart = if (hasEditingRange) editingLines.first().start else 0
+    val editingEnd = if (hasEditingRange) editingLines.last().end else -1
     val resolvedOffsets = offsets ?: MarkerOffsets(rewrites)
     val hit = document.links.firstOrNull { link ->
-        if (editingLines.any { link.start >= it.start && link.start <= it.end }) {
+        if (hasEditingRange && link.start in editingStart..editingEnd) {
             false
         } else {
             val drawnStart = resolvedOffsets.map(link.labelStart)

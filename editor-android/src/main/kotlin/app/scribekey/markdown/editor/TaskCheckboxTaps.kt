@@ -57,7 +57,12 @@ fun Modifier.taskCheckboxTaps(
         val glyph = drawnAt(down.position)?.let(snapshot::listGlyphLineAt)
         val item = glyph ?: edit?.let { snapshot.lineAt(it.start) }
         if (item == null) {
-            if (onLinkClick != null && snapshot.document.links.isNotEmpty()) {
+            // Edit mode taps place the caret; only read-only mode opens a collapsed link on one tap.
+            if (
+                onLinkClick != null &&
+                shouldInterceptCollapsedLinkTap(drag.editable, snapshot.editing) &&
+                snapshot.document.links.isNotEmpty()
+            ) {
                 awaitCollapsedLinkTap(down, textState, snapshot, layoutResult, slots, onLinkClick)
             }
             return@awaitEachGesture
@@ -70,18 +75,8 @@ fun Modifier.taskCheckboxTaps(
                 ?.let { dropLineAt(source, item.start, it, toSource, at.y) }
         }
         // Revalidated on release: the same item, in text nothing has changed under the finger.
-        if (press == null || textState.text.toString() != source) return@awaitEachGesture
-        when (press) {
-            is GlyphPress.Drop ->
-                moveListItem(source, textState.selection.toSourceRange(), item.start, press.by)?.let(onFormat)
-            is GlyphPress.Tap -> {
-                press.up.consume()
-                val releaseEdit = edit?.takeIf { toggleAt(press.up.position) == it }
-                when {
-                    releaseEdit != null -> onFormat(releaseEdit)
-                    edit == null -> drag.placeCaret(textState, tapCaret(item, drawnAt(press.up.position), toSource))
-                }
-            }
+        if (press != null && textState.text.toString() == source) {
+            applyGlyphPress(press, source, textState, item, edit, toggleAt, drawnAt, toSource, drag, onFormat)
         }
     }
 }.listItemDropLine(drag)
@@ -130,6 +125,32 @@ private suspend fun AwaitPointerEventScope.awaitCollapsedLinkTap(
     }
 }
 
+private fun applyGlyphPress(
+    press: GlyphPress,
+    source: String,
+    textState: TextFieldState,
+    item: MarkdownLine,
+    edit: TextEdit?,
+    toggleAt: (Offset) -> TextEdit?,
+    drawnAt: (Offset) -> Int?,
+    toSource: (Int) -> Int,
+    drag: ListItemDrag,
+    onFormat: (TextEdit) -> Unit,
+) {
+    when (press) {
+        is GlyphPress.Drop ->
+            moveListItem(source, textState.selection.toSourceRange(), item.start, press.by)?.let(onFormat)
+        is GlyphPress.Tap -> {
+            press.up.consume()
+            val releaseEdit = edit?.takeIf { toggleAt(press.up.position) == it }
+            when {
+                releaseEdit != null -> onFormat(releaseEdit)
+                edit == null -> drag.placeCaret(textState, tapCaret(item, drawnAt(press.up.position), toSource))
+            }
+        }
+    }
+}
+
 /**
  * Where the caret goes for a tap on [item]'s glyph, which the consumed down took from the field. A
  * bullet's goes after the marker, as a typing caret does, so the line's syntax stays hidden; a number
@@ -141,3 +162,7 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
+
+/** One tap opens a collapsed link only in read-only mode; while editing, the tap places the caret. */
+internal fun shouldInterceptCollapsedLinkTap(editable: Boolean, editing: Boolean): Boolean =
+    !editable && !editing
