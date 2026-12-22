@@ -619,6 +619,24 @@ class MarkerRewritesLinkSweepTest {
         return timings[samples / 2]
     }
 
+    private fun medianScalingRatio(
+        warmups: Int = 3,
+        samples: Int = 11,
+        small: () -> Unit,
+        large: () -> Unit,
+    ): Double {
+        repeat(warmups) {
+            small()
+            large()
+        }
+        val ratios = List(samples) {
+            val smallNanos = measureTime(small).inWholeNanoseconds.coerceAtLeast(1L)
+            val largeNanos = measureTime(large).inWholeNanoseconds
+            largeNanos.toDouble() / smallNanos.toDouble()
+        }.sorted()
+        return ratios[samples / 2]
+    }
+
     private fun assertCaseMatchesReference(
         source: String,
         document: MarkdownDocument,
@@ -755,32 +773,23 @@ class MarkerRewritesLinkSweepTest {
             markerRewrites(source4000, doc4000, cursorEnd4000, editing = false, quotes = true),
         ).map(doc4000.links.last().labelStart)
 
-        val readOnly1000 = medianDuration {
-            markerRewrites(source1000, doc1000, cursorEnd1000, editing = false, quotes = true)
-        }
-        val readOnly4000 = medianDuration(warmups = 2, samples = 7) {
-            markerRewrites(source4000, doc4000, cursorEnd4000, editing = false, quotes = true)
-        }
-        val selectAll1000Time = medianDuration {
-            markerRewrites(source1000, doc1000, selectAll1000, editing = true, quotes = true)
-        }
-        val selectAll4000Time = medianDuration(warmups = 2, samples = 7) {
-            markerRewrites(source4000, doc4000, selectAll4000, editing = true, quotes = true)
-        }
-        val hitTest1000 = medianDuration {
-            collapsedLinkUrlAtDrawnOffset(source1000, selectAll1000, readProbe1000, editing = true, quotes = true)
-        }
-        val hitTest4000 = medianDuration(warmups = 2, samples = 7) {
-            collapsedLinkUrlAtDrawnOffset(source4000, selectAll4000, readProbe4000, editing = true, quotes = true)
-        }
-
         // 4x input should scale ~4x (linear) rather than ~16x (quadratic).
-        val readOnlyRatio = readOnly4000.inWholeNanoseconds.toDouble() /
-            readOnly1000.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
-        val selectAllRatio = selectAll4000Time.inWholeNanoseconds.toDouble() /
-            selectAll1000Time.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
-        val hitTestRatio = hitTest4000.inWholeNanoseconds.toDouble() /
-            hitTest1000.inWholeNanoseconds.coerceAtLeast(1L).toDouble()
+        val readOnlyRatio = medianScalingRatio(
+            small = { markerRewrites(source1000, doc1000, cursorEnd1000, editing = false, quotes = true) },
+            large = { markerRewrites(source4000, doc4000, cursorEnd4000, editing = false, quotes = true) },
+        )
+        val selectAllRatio = medianScalingRatio(
+            small = { markerRewrites(source1000, doc1000, selectAll1000, editing = true, quotes = true) },
+            large = { markerRewrites(source4000, doc4000, selectAll4000, editing = true, quotes = true) },
+        )
+        val hitTestRatio = medianScalingRatio(
+            small = {
+                collapsedLinkUrlAtDrawnOffset(source1000, selectAll1000, readProbe1000, editing = true, quotes = true)
+            },
+            large = {
+                collapsedLinkUrlAtDrawnOffset(source4000, selectAll4000, readProbe4000, editing = true, quotes = true)
+            },
+        )
 
         assertTrue(readOnlyRatio < 10.0, "Expected linear read-only scaling (< 10x), got ${readOnlyRatio}x")
         assertTrue(selectAllRatio < 10.0, "Expected linear Select All scaling (< 10x), got ${selectAllRatio}x")

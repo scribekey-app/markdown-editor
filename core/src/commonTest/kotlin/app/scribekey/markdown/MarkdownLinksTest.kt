@@ -68,7 +68,10 @@ class MarkdownLinksTest {
         val source = "[**bold** link](https://example.com/_api_guide_/~~v1~~/==new==)"
         val doc = parseMarkdown(source)
         assertEquals(1, doc.links.size)
-        assertEquals(listOf(Emphasis.Bold to "**bold**"), doc.inline.map { it.emphasis to source.substring(it.start, it.end) })
+        assertEquals(
+            listOf(Emphasis.Bold to "**bold**"),
+            doc.inline.map { it.emphasis to source.substring(it.start, it.end) },
+        )
         val rewrites = markerRewrites(source, SourceRange(0), editing = false)
         assertSortedNonOverlapping(rewrites, source.length)
         assertEquals("bold link", applyRewrites(source, rewrites))
