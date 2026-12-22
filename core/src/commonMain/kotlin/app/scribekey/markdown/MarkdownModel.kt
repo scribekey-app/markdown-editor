@@ -374,8 +374,8 @@ private fun parseInlineAndLinks(
         }
         if (emphasis == Emphasis.Code) {
             codeSpans = passAccepted
-            links = parseLinks(source, lines, codeSpans, frontmatterEnd)
-            searched = blankCodeAndLinkDestinations(source, codeSpans, links)
+            links = InlineLinkHelpers.parseLinks(source, lines, codeSpans, frontmatterEnd)
+            searched = InlineLinkHelpers.blankCodeAndLinkDestinations(source, codeSpans, links)
         } else if (passAccepted.isNotEmpty()) {
             nonCodeSpans = InlineSweep.mergeSorted(nonCodeSpans, passAccepted)
         }
@@ -383,41 +383,42 @@ private fun parseInlineAndLinks(
     return InlineAndLinks(InlineSweep.mergeSorted(codeSpans, nonCodeSpans), links)
 }
 
-private fun parseLinks(
-    source: CharSequence,
-    lines: List<MarkdownLine>,
-    codeSpans: List<InlineSpan>,
-    frontmatterEnd: Int,
-): List<LinkSpan> {
-    if (source.indexOf('[') == -1) return emptyList()
-    val links = mutableListOf<LinkSpan>()
-    var codeIndex = 0
-    for (line in lines) {
-        if (line.kind == BlockKind.Code || line.start < frontmatterEnd) continue
-        while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
-        var lineCodeEnd = codeIndex
-        while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
-        val lineCodeSpans = if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
-        links += linksOn(source, line, lineCodeSpans)
-    }
-    return links
-}
-
-private fun blankCodeAndLinkDestinations(
-    source: CharSequence,
-    codeSpans: List<InlineSpan>,
-    links: List<LinkSpan>,
-): CharSequence {
-    if (codeSpans.isEmpty() && links.isEmpty()) return source
-    val base = if (codeSpans.isNotEmpty()) withCodeBlanked(source, codeSpans) else source
-    if (links.isEmpty()) return base
-    val chars = CharArray(base.length) { base[it] }
-    for (link in links) {
-        for (i in link.labelEnd until link.end) {
-            if (chars[i] != '\n') chars[i] = ' '
+private object InlineLinkHelpers {
+    fun parseLinks(
+        source: CharSequence,
+        lines: List<MarkdownLine>,
+        codeSpans: List<InlineSpan>,
+        frontmatterEnd: Int,
+    ): List<LinkSpan> {
+        if (source.indexOf('[') == -1) return emptyList()
+        val links = mutableListOf<LinkSpan>()
+        var codeIndex = 0
+        for (line in lines) {
+            if (line.kind == BlockKind.Code || line.start < frontmatterEnd) continue
+            while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
+            var lineCodeEnd = codeIndex
+            while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
+            val lineCodeSpans = if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
+            links += linksOn(source, line, lineCodeSpans)
         }
+        return links
     }
-    return chars.concatToString()
+
+    fun blankCodeAndLinkDestinations(
+        source: CharSequence,
+        codeSpans: List<InlineSpan>,
+        links: List<LinkSpan>,
+    ): CharSequence {
+        val base = if (codeSpans.isNotEmpty()) withCodeBlanked(source, codeSpans) else source
+        if (links.isEmpty()) return base
+        val chars = CharArray(base.length) { base[it] }
+        for (link in links) {
+            for (i in link.labelEnd until link.end) {
+                if (chars[i] != '\n') chars[i] = ' '
+            }
+        }
+        return chars.concatToString()
+    }
 }
 
 /**
