@@ -21,8 +21,6 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextRange
-import app.scribekey.markdown.MarkerRewrite
 
 /**
  * Observes checkbox taps and list drags without taking ordinary caret movement away from the text
@@ -48,157 +46,118 @@ fun Modifier.taskCheckboxTaps(
             pass = PointerEventPass.Initial,
         )
         val source = textState.text.toString()
-        val selection = textState.selection
+        val selection = textState.selection.toSourceRange()
         val diagrams = drag.diagrams(source).asRewrites()
         val drawnAt = { at: Offset -> layoutResult()?.getOffsetForPosition(at)?.let { withoutSlots(it, slots()) } }
         // The box is at the line's start, so a tap up to the reach to its right is looked up as one on it.
         val toggleAt = { at: Offset ->
             listOf(at, at.copy(x = (at.x - drag.reach.toPx()).coerceAtLeast(0f))).firstNotNullOfOrNull { point ->
-                drawnAt(point)?.let {
-                    taskToggleAtDrawnOffset(source, selection.toSourceRange(), it, editing(), diagrams)
-                }
+                drawnAt(point)?.let { taskToggleAtDrawnOffset(source, selection, it, editing(), diagrams) }
             }
         }
-        val context = TapContext(
-            textState = textState,
-            source = source,
-            selection = selection,
-            layoutResult = layoutResult,
-            editing = editing,
-            slots = slots,
-            diagrams = diagrams,
-            drag = drag,
-            drawnAt = drawnAt,
-            toggleAt = toggleAt,
-            onFormat = onFormat,
-        )
         val edit = toggleAt(down.position)
-        val glyph = drawnAt(down.position)?.let {
-            listGlyphLineAt(source, it, editing(), selection.toSourceRange(), diagrams)
-        }
+        val glyph = drawnAt(down.position)?.let { listGlyphLineAt(source, it, editing(), selection, diagrams) }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) {
-            if (onLinkClick != null) {
-                handleLinkTap(down, context, onLinkClick)
+            // Edit mode taps place the caret; only read-only mode opens a collapsed link on one tap.
+            if (onLinkClick != null && shouldInterceptCollapsedLinkTap(drag.editable, editing())) {
+                val linkAt = { at: Offset ->
+                    linkUrlAt(at, layoutResult()) { rawOffset ->
+                        collapsedLinkUrlAtDrawnOffset(
+                            source = source,
+                            selection = selection,
+                            drawnOffset = withoutSlots(rawOffset, slots()),
+                            editing = editing(),
+                            diagrams = diagrams,
+                        )
+                    }
+                }
+                val linkUrl = linkAt(down.position)
+                if (linkUrl != null && awaitCollapsedLinkTap(down, source, textState, linkUrl, linkAt)) {
+                    onLinkClick(linkUrl)
+                }
             }
             return@awaitEachGesture
         }
-        handleListItemGesture(down, item, glyph, edit, context)
+        down.consume()
+        val rewrites = markerRewrites(source, selection, editing(), diagrams)
+        val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, withoutSlots(drawn, slots())) }
+        // Only the glyph itself drags; a press within the reach beside it is a tap, as it always was.
+        val press = awaitGlyphPress(down, drag, draggable = glyph != null) { at ->
+            layoutResult()?.takeIf { textState.text.toString() == source }
+                ?.let { dropLineAt(source, item.start, it, toSource, at.y) }
+        }
+        // Revalidated on release: the same item, in text nothing has changed under the finger.
+        if (press != null && textState.text.toString() == source) {
+            applyGlyphPress(press, source, textState, item, edit, toggleAt, drawnAt, toSource, drag, onFormat)
+        }
     }
 }.listItemDropLine(drag)
 
-private class TapContext(
-    val textState: TextFieldState,
-    val source: String,
-    val selection: TextRange,
-    val layoutResult: () -> TextLayoutResult?,
-    val editing: () -> Boolean,
-    val slots: () -> List<Pair<Int, InlineMark>>,
-    val diagrams: List<MarkerRewrite>,
-    val drag: ListItemDrag,
-    val drawnAt: (Offset) -> Int?,
-    val toggleAt: (Offset) -> TextEdit?,
-    val onFormat: (TextEdit) -> Unit,
-)
-
-private suspend fun AwaitPointerEventScope.handleLinkTap(
-    down: PointerInputChange,
-    context: TapContext,
-    onLinkClick: (String) -> Unit,
-) {
-    val linkAt = { at: Offset ->
-        context.layoutResult()?.let { layout -> linkUrlAtPosition(at, layout, context) }
-    }
-    val linkUrl = linkAt(down.position) ?: return
-    val slop = viewConfiguration.touchSlop
-    val release = awaitLinkTapRelease(down, slop) ?: return
-    val isSameLink = context.textState.text.toString() == context.source && linkAt(release.position) == linkUrl
-    if (release.changedToUpIgnoreConsumed() && isSameLink) {
-        release.consume()
-        onLinkClick(linkUrl)
-    }
-}
-
-private fun linkUrlAtPosition(
+private fun linkUrlAt(
     at: Offset,
-    layout: TextLayoutResult,
-    context: TapContext,
+    layout: TextLayoutResult?,
+    resolve: (Int) -> String?,
 ): String? {
+    if (layout == null) return null
     val line = layout.getLineForVerticalPosition(at.y)
-    val withinY = at.y in layout.getLineTop(line)..layout.getLineBottom(line)
-    val withinX = at.x in layout.getLineLeft(line)..layout.getLineRight(line)
-    if (!withinY || !withinX) return null
-    val drawn = withoutSlots(layout.getOffsetForPosition(at), context.slots())
-    return collapsedLinkUrlAtDrawnOffset(
-        source = context.source,
-        selection = context.selection.toSourceRange(),
-        drawnOffset = drawn,
-        editing = context.editing(),
-        diagrams = context.diagrams,
-    )
+    val withinVertical = at.y >= layout.getLineTop(line) && at.y <= layout.getLineBottom(line)
+    val withinHorizontal = at.x >= layout.getLineLeft(line) && at.x <= layout.getLineRight(line)
+    return if (withinVertical && withinHorizontal) resolve(layout.getOffsetForPosition(at)) else null
 }
 
-private suspend fun AwaitPointerEventScope.awaitLinkTapRelease(
+private suspend fun AwaitPointerEventScope.awaitCollapsedLinkTap(
     down: PointerInputChange,
-    slop: Float,
-): PointerInputChange? {
-    var result: PointerInputChange? = null
+    source: String,
+    textState: TextFieldState,
+    linkUrl: String,
+    linkAt: (Offset) -> String?,
+): Boolean {
+    val slop = viewConfiguration.touchSlop
     var tracking = true
+    var tapped = false
     while (tracking) {
         val event = awaitPointerEvent(PointerEventPass.Initial)
         val change = event.changes.firstOrNull { it.id == down.id }
-        val withinSlop = change != null && (change.position - down.position).getDistance() <= slop
-        when {
-            change == null -> tracking = false
-            !change.pressed -> {
-                if (withinSlop) result = change
-                tracking = false
+        if (change == null) {
+            tracking = false
+        } else if (!change.pressed) {
+            val withinSlop = change.changedToUpIgnoreConsumed() &&
+                (change.position - down.position).getDistance() <= slop
+            val stillSameLink = textState.text.toString() == source && linkAt(change.position) == linkUrl
+            if (withinSlop && stillSameLink) {
+                change.consume()
+                tapped = true
             }
-            event.changes.size > 1 || !withinSlop -> tracking = false
+            tracking = false
+        } else if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
+            tracking = false
         }
     }
-    return result
+    return tapped
 }
 
-private suspend fun AwaitPointerEventScope.handleListItemGesture(
-    down: PointerInputChange,
+private fun applyGlyphPress(
+    press: GlyphPress,
+    source: String,
+    textState: TextFieldState,
     item: MarkdownLine,
-    glyph: MarkdownLine?,
     edit: TextEdit?,
-    context: TapContext,
+    toggleAt: (Offset) -> TextEdit?,
+    drawnAt: (Offset) -> Int?,
+    toSource: (Int) -> Int,
+    drag: ListItemDrag,
+    onFormat: (TextEdit) -> Unit,
 ) {
-    down.consume()
-    val rewrites = markerRewrites(
-        context.source,
-        context.selection.toSourceRange(),
-        context.editing(),
-        context.diagrams,
-    )
-    val toSource = { drawn: Int -> sourceOffsetAtDrawn(rewrites, withoutSlots(drawn, context.slots())) }
-    // Only the glyph itself drags; a press within the reach beside it is a tap, as it always was.
-    val press = awaitGlyphPress(down, context.drag, draggable = glyph != null) { at ->
-        context.layoutResult()?.takeIf { context.textState.text.toString() == context.source }
-            ?.let { dropLineAt(context.source, item.start, it, toSource, at.y) }
-    }
-    // Revalidated on release: the same item, in text nothing has changed under the finger.
-    if (press == null || context.textState.text.toString() != context.source) return
     when (press) {
         is GlyphPress.Drop ->
-            moveListItem(
-                context.source,
-                context.textState.selection.toSourceRange(),
-                item.start,
-                press.by,
-            )?.let(context.onFormat)
+            moveListItem(source, textState.selection.toSourceRange(), item.start, press.by)?.let(onFormat)
         is GlyphPress.Tap -> {
             press.up.consume()
-            val releaseEdit = edit?.takeIf { context.toggleAt(press.up.position) == it }
+            val releaseEdit = edit?.takeIf { toggleAt(press.up.position) == it }
             when {
-                releaseEdit != null -> context.onFormat(releaseEdit)
-                edit == null -> context.drag.placeCaret(
-                    context.textState,
-                    tapCaret(item, context.drawnAt(press.up.position), toSource),
-                )
+                releaseEdit != null -> onFormat(releaseEdit)
+                edit == null -> drag.placeCaret(textState, tapCaret(item, drawnAt(press.up.position), toSource))
             }
         }
     }
@@ -215,3 +174,7 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
+
+/** One tap opens a collapsed link only in read-only mode; while editing, the tap places the caret. */
+internal fun shouldInterceptCollapsedLinkTap(editable: Boolean, editing: Boolean): Boolean =
+    !editable && !editing

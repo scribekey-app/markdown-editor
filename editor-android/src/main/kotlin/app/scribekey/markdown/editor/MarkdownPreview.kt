@@ -12,6 +12,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.LinkInteractionListener
 import androidx.compose.ui.text.buildAnnotatedString
+import app.scribekey.markdown.LinkSpan
 import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.MarkerRewrite
 import app.scribekey.markdown.SourceRange
@@ -97,23 +98,7 @@ fun markdownPresentation(
                 is MarkdownStyle.Paragraph -> addStyle(style.style, style.start, style.end)
             }
         }
-        document.links.forEach { link ->
-            val safeUrl = safeLinkUrl(link.url) ?: return@forEach
-            val start = offsets.map(link.labelStart)
-            val end = offsets.map(link.labelEnd)
-            if (end > start && end <= text.length) {
-                addLink(
-                    LinkAnnotation.Url(
-                        url = safeUrl,
-                        linkInteractionListener = onLinkClick?.let { listener ->
-                            LinkInteractionListener { listener(safeUrl) }
-                        },
-                    ),
-                    start,
-                    end,
-                )
-            }
-        }
+        addMarkdownLinks(document.links, offsets, text.length, onLinkClick)
         source.spanStyles.forEach { span ->
             val start = offsets.map(span.start)
             val end = offsets.map(span.end)
@@ -136,3 +121,28 @@ private fun rewriteText(raw: String, rewrites: List<MarkerRewrite>, offsets: Mar
             append(raw, cursor, raw.length)
         }
     }
+
+private fun AnnotatedString.Builder.addMarkdownLinks(
+    links: List<LinkSpan>,
+    offsets: MarkerOffsets,
+    textLength: Int,
+    onLinkClick: ((String) -> Unit)?,
+) {
+    links.forEach { link ->
+        val safeUrl = safeLinkUrl(link.url) ?: return@forEach
+        val start = offsets.map(link.labelStart)
+        val end = offsets.map(link.labelEnd)
+        if (end > start && end <= textLength) {
+            addLink(
+                LinkAnnotation.Url(
+                    url = safeUrl,
+                    linkInteractionListener = onLinkClick?.let { listener ->
+                        LinkInteractionListener { listener(safeUrl) }
+                    },
+                ),
+                start,
+                end,
+            )
+        }
+    }
+}

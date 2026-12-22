@@ -424,11 +424,8 @@ private class InlineSweep(
                 while (codeIndex < codeSpans.size && codeSpans[codeIndex].end <= line.start) codeIndex++
                 var lineCodeEnd = codeIndex
                 while (lineCodeEnd < codeSpans.size && codeSpans[lineCodeEnd].start < line.end) lineCodeEnd++
-                val lineCodeSpans = if (lineCodeEnd > codeIndex) {
-                    codeSpans.subList(codeIndex, lineCodeEnd)
-                } else {
-                    emptyList()
-                }
+                val lineCodeSpans =
+                    if (lineCodeEnd > codeIndex) codeSpans.subList(codeIndex, lineCodeEnd) else emptyList()
                 links += linksOn(source, line, lineCodeSpans)
             }
             return links

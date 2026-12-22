@@ -119,14 +119,14 @@ private fun markdownMarkerRewrites(
         }
     }
     val linkDelimiters = document.links
-        .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+        .filterNot { link -> hasEditingRange && link.start in editingStart..editingEnd }
         .flatMap {
             listOf(
                 MarkerRewrite(it.start, it.labelStart, ""),
                 MarkerRewrite(it.labelEnd, it.end, ""),
             )
         }
-    val delimiters = document.inline
+    val rawDelimiters = document.inline
         .filterNot { span -> hasEditingRange && span.start in editingStart..editingEnd }
         .flatMap {
             listOf(
@@ -134,8 +134,27 @@ private fun markdownMarkerRewrites(
                 MarkerRewrite(it.end - it.markerLength, it.end, ""),
             )
         }
-        .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+    val delimiters = filterOutsideSortedIntervals(rawDelimiters, linkDelimiters)
     return (blocks + delimiters + linkDelimiters).sortedBy { it.start }
+}
+
+private fun filterOutsideSortedIntervals(
+    delimiters: List<MarkerRewrite>,
+    intervals: List<MarkerRewrite>,
+): List<MarkerRewrite> {
+    if (delimiters.isEmpty() || intervals.isEmpty()) return delimiters
+    val sorted = delimiters.sortedBy { it.start }
+    val kept = ArrayList<MarkerRewrite>(sorted.size)
+    var intervalIndex = 0
+    for (delimiter in sorted) {
+        while (intervalIndex < intervals.size && intervals[intervalIndex].end <= delimiter.start) {
+            intervalIndex++
+        }
+        if (intervalIndex == intervals.size || intervals[intervalIndex].start >= delimiter.end) {
+            kept += delimiter
+        }
+    }
+    return kept
 }
 
 /** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
@@ -219,14 +238,20 @@ fun collapsedLinkUrlAtDrawnOffset(
 ): String? {
     val document = parseMarkdown(source, startsNote)
     if (document.links.isEmpty()) return null
-    val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+    val editingLines = if (editing) document.linesIn(selection.min, selection.max) else emptyList()
+    val hasEditingRange = editingLines.isNotEmpty()
+    val editingStart = if (hasEditingRange) editingLines.first().start else 0
+    val editingEnd = if (hasEditingRange) editingLines.last().end else -1
     val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
     val offsets = MarkerOffsets(rewrites)
     val hit = document.links.firstOrNull { link ->
-        if (editingLines.any { link.start >= it.start && link.start <= it.end }) return@firstOrNull false
-        val drawnStart = offsets.map(link.labelStart)
-        val drawnEnd = offsets.map(link.labelEnd)
-        drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+        if (hasEditingRange && link.start in editingStart..editingEnd) {
+            false
+        } else {
+            val drawnStart = offsets.map(link.labelStart)
+            val drawnEnd = offsets.map(link.labelEnd)
+            drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+        }
     }
     return hit?.let { safeLinkUrl(it.url) }
 }

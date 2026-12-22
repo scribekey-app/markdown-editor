@@ -55,8 +55,7 @@ data class LinkSpan(
 fun safeLinkUrl(url: String): String? {
     val trimmed = url.trim()
     val colon = trimmed.indexOf(':')
-    val hasWhitespace = trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }
-    if (trimmed.isEmpty() || colon <= 0 || hasWhitespace) return null
+    if (colon <= 0 || trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }) return null
     return when (trimmed.substring(0, colon).lowercase()) {
         "http", "https" -> {
             val authorityStart = colon + 3

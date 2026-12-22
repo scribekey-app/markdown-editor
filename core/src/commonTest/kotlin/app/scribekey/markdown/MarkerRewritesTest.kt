@@ -355,6 +355,14 @@ class MarkerRewritesTest {
                     referenceBlockRewrite(source, line, editing)
                 }
             }
+        val linkDelimiters = document.links
+            .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+            .flatMap {
+                listOf(
+                    MarkerRewrite(it.start, it.labelStart, ""),
+                    MarkerRewrite(it.labelEnd, it.end, ""),
+                )
+            }
         val delimiters = document.inline
             .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
             .flatMap {
@@ -363,7 +371,8 @@ class MarkerRewritesTest {
                     MarkerRewrite(it.end - it.markerLength, it.end, ""),
                 )
             }
-        val markers = (blocks + delimiters).sortedBy { it.start }
+            .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+        val markers = (blocks + delimiters + linkDelimiters).sortedBy { it.start }
         if (diagrams.isEmpty()) return markers
         val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
         return (outside + diagrams).sortedBy { it.start }
@@ -497,5 +506,293 @@ class MarkerRewritesTest {
             medianWithDiagrams.inWholeMilliseconds < 100,
             "Expected linear Select All with diagrams under 100ms, got $medianWithDiagrams",
         )
+    }
+}
+
+class MarkerRewritesLinkSweepTest {
+    private fun referenceBlockRewrite(source: CharSequence, line: MarkdownLine, editing: Boolean): MarkerRewrite? {
+        val indent = source.subSequence(line.start, line.start + line.indent).toString()
+        return when (line.kind) {
+            BlockKind.Heading -> MarkerRewrite(line.start, line.markerEnd, indent)
+            BlockKind.Bullet -> MarkerRewrite(line.start, line.markerEnd, indent + BULLET_GLYPH)
+            BlockKind.Task ->
+                MarkerRewrite(line.start, line.markerEnd, indent + if (line.checked) CHECKED_GLYPH else UNCHECKED_GLYPH)
+            BlockKind.Code -> MarkerRewrite(line.start, minOf(line.end + 1, source.length), "").takeIf {
+                !editing && line.level > 0
+            }
+            BlockKind.Body, BlockKind.Numbered, BlockKind.Quote -> null
+        }
+    }
+
+    private fun referenceStaysDrawn(line: MarkdownLine, selection: SourceRange): Boolean {
+        val marker = line.start until line.markerEnd
+        return (line.kind == BlockKind.Bullet || line.kind == BlockKind.Task) &&
+            selection.min !in marker && selection.max !in marker
+    }
+
+    private fun referenceMarkerRewrites(
+        source: CharSequence,
+        document: MarkdownDocument,
+        selection: SourceRange,
+        editing: Boolean = true,
+        diagrams: List<MarkerRewrite> = emptyList(),
+        quotes: Boolean = false,
+    ): List<MarkerRewrite> {
+        val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+        val quoteDepths = if (quotes) blockQuoteDepths(document.lines) else emptyMap()
+        val blocks = document.lines
+            .filterNot { it in editingLines && !referenceStaysDrawn(it, selection) }
+            .mapNotNull { line ->
+                if (line.kind == BlockKind.Quote) {
+                    quoteDepths[line.start]?.let { quoteRewrite(source, line, it) }
+                } else {
+                    referenceBlockRewrite(source, line, editing)
+                }
+            }
+        val linkDelimiters = document.links
+            .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
+            .flatMap {
+                listOf(
+                    MarkerRewrite(it.start, it.labelStart, ""),
+                    MarkerRewrite(it.labelEnd, it.end, ""),
+                )
+            }
+        val delimiters = document.inline
+            .filterNot { span -> editingLines.any { span.start >= it.start && span.start <= it.end } }
+            .flatMap {
+                listOf(
+                    MarkerRewrite(it.start, it.start + it.markerLength, ""),
+                    MarkerRewrite(it.end - it.markerLength, it.end, ""),
+                )
+            }
+            .filter { d -> linkDelimiters.none { d.start < it.end && d.end > it.start } }
+        val markers = (blocks + delimiters + linkDelimiters).sortedBy { it.start }
+        return if (diagrams.isEmpty()) {
+            markers
+        } else {
+            val outside = markers.filter { marker -> diagrams.none { marker.start < it.end && marker.end > it.start } }
+            (outside + diagrams).sortedBy { it.start }
+        }
+    }
+
+    private fun referenceCollapsedLinkUrlAtDrawnOffset(
+        source: CharSequence,
+        selection: SourceRange,
+        drawnOffset: Int,
+        editing: Boolean = true,
+        diagrams: List<MarkerRewrite> = emptyList(),
+        quotes: Boolean = false,
+    ): String? {
+        val document = parseMarkdown(source)
+        if (document.links.isEmpty()) return null
+        val editingLines = if (editing) document.linesIn(selection.min, selection.max).toSet() else emptySet()
+        val rewrites = referenceMarkerRewrites(source, document, selection, editing, diagrams, quotes)
+        val offsets = MarkerOffsets(rewrites)
+        val hit = document.links.firstOrNull { link ->
+            if (editingLines.any { link.start >= it.start && link.start <= it.end }) {
+                false
+            } else {
+                val drawnStart = offsets.map(link.labelStart)
+                val drawnEnd = offsets.map(link.labelEnd)
+                drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
+            }
+        }
+        return hit?.let { safeLinkUrl(it.url) }
+    }
+
+    private fun buildLargeDocumentWithLinks(lineCount: Int): String = buildString {
+        for (i in 0 until lineCount) {
+            if (i > 0) append('\n')
+            when (i % 5) {
+                0 -> append("## Heading $i **bold$i** [doc$i](https://example.com/$i)")
+                1 -> append("- bullet $i _italic${i}_ [ref$i](https://example.com/r/$i)")
+                2 -> append("- [ ] task $i ==hi$i== [**label$i**](https://example.com/t/$i)")
+                3 -> append("> quote $i **outer `code$i` end** [q$i](https://example.com/`q$i`)")
+                else -> append("plain $i ~~strike$i~~ [item$i](https://example.com/p/$i)")
+            }
+        }
+    }
+
+    private fun medianDuration(warmups: Int = 3, samples: Int = 11, block: () -> Unit): Duration {
+        repeat(warmups) { block() }
+        val timings = List(samples) { measureTime(block) }.sorted()
+        return timings[samples / 2]
+    }
+
+    private fun medianScalingRatio(
+        warmups: Int = 3,
+        samples: Int = 11,
+        small: () -> Unit,
+        large: () -> Unit,
+    ): Double {
+        repeat(warmups) {
+            small()
+            large()
+        }
+        val ratios = List(samples) {
+            val smallNanos = measureTime(small).inWholeNanoseconds.coerceAtLeast(1L)
+            val largeNanos = measureTime(large).inWholeNanoseconds
+            largeNanos.toDouble() / smallNanos.toDouble()
+        }.sorted()
+        return ratios[samples / 2]
+    }
+
+    private fun assertCaseMatchesReference(
+        source: String,
+        document: MarkdownDocument,
+        selection: SourceRange,
+        editing: Boolean,
+        diagrams: List<MarkerRewrite>,
+        quotes: Boolean,
+    ) {
+        val actual = markerRewrites(source, document, selection, editing, diagrams, quotes)
+        val expected = referenceMarkerRewrites(source, document, selection, editing, diagrams, quotes)
+        assertEquals(expected, actual)
+        actual.zipWithNext().forEach { (a, b) ->
+            assertTrue(a.end <= b.start, "Overlapping or unsorted rewrites: $a then $b")
+        }
+        val offsets = MarkerOffsets(actual)
+        document.links.forEach { link ->
+            val drawnStart = offsets.map(link.labelStart)
+            val drawnEnd = offsets.map(link.labelEnd)
+            listOf(drawnStart - 1, drawnStart, (drawnStart + drawnEnd) / 2, drawnEnd).forEach { probe ->
+                assertEquals(
+                    referenceCollapsedLinkUrlAtDrawnOffset(source, selection, probe, editing, diagrams, quotes),
+                    collapsedLinkUrlAtDrawnOffset(source, selection, probe, editing, diagrams, quotes = quotes),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `markerRewrites and collapsedLinkUrlAtDrawnOffset match reference with links and nested inline`() {
+        val source = listOf(
+            "---",
+            "title: Links",
+            "---",
+            "# [**bold** heading](https://example.com/h) and **outer `inner` end**",
+            "",
+            "- bullet [docs](https://example.com/`x`) with _italic_",
+            "- [ ] task ~~[struck](https://example.com/s)~~ and [](https://example.com/empty)",
+            "> quote [a](https://a.example)[b](https://b.example) and [bad](javascript:alert(1))",
+            "```",
+            "[fenced](https://example.com/fence)",
+            "```",
+            "trailing **nested `code` bold** [end](mailto:hi@example.com)",
+        ).joinToString("\n")
+        val document = parseMarkdown(source)
+        val emptyLineOffset = document.lines.first { it.start == it.end }.start
+        val headingLine = document.lines.first { it.kind == BlockKind.Heading }
+        val taskLine = document.lines.first { it.kind == BlockKind.Task }
+        val quoteStart = source.indexOf("> quote")
+        val fenceStart = source.indexOf("```")
+        val fenceEnd = source.lastIndexOf("```") + 3
+
+        val selections = listOf(
+            SourceRange(0),
+            SourceRange(headingLine.start + 4),
+            SourceRange(emptyLineOffset),
+            SourceRange(taskLine.start, quoteStart + 10),
+            SourceRange(0, source.length),
+            SourceRange(source.length),
+        )
+        val diagramSets = listOf(emptyList(), listOf(MarkerRewrite(fenceStart, fenceEnd, " ")))
+        val modes = listOf(false to false, false to true, true to false, true to true)
+        for ((editing, quotes) in modes) {
+            for (diagrams in diagramSets) {
+                selections.forEach { selection ->
+                    assertCaseMatchesReference(source, document, selection, editing, diagrams, quotes)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `1000-line document with links stays under 100ms in read-only and select all`() {
+        val source = buildLargeDocumentWithLinks(lineCount = 1000)
+        val document = parseMarkdown(source)
+        assertEquals(1000, document.lines.size)
+        assertEquals(1000, document.links.size)
+        assertTrue(document.inline.size >= 1000)
+
+        val selectAll = SourceRange(0, source.length)
+        val cursorEnd = SourceRange(source.length)
+        val readRewrites = markerRewrites(source, document, cursorEnd, editing = false, quotes = true)
+        val readProbe = MarkerOffsets(readRewrites).map(document.links.last().labelStart)
+        assertEquals(
+            "https://example.com/p/999",
+            collapsedLinkUrlAtDrawnOffset(source, cursorEnd, readProbe, editing = false, quotes = true),
+        )
+        assertEquals(
+            null,
+            collapsedLinkUrlAtDrawnOffset(source, selectAll, readProbe, editing = true, quotes = true),
+        )
+
+        val readOnly = medianDuration {
+            markerRewrites(source, document, cursorEnd, editing = false, quotes = true)
+        }
+        val selectAllRewrites = medianDuration {
+            markerRewrites(source, document, selectAll, editing = true, quotes = true)
+        }
+        val hitTestSelectAll = medianDuration {
+            collapsedLinkUrlAtDrawnOffset(source, selectAll, readProbe, editing = true, quotes = true)
+        }
+        val hitTestReadOnly = medianDuration {
+            collapsedLinkUrlAtDrawnOffset(source, cursorEnd, readProbe, editing = false, quotes = true)
+        }
+        assertTrue(readOnly.inWholeMilliseconds < 100, "Expected read-only under 100ms, got $readOnly")
+        assertTrue(
+            selectAllRewrites.inWholeMilliseconds < 100,
+            "Expected Select All under 100ms, got $selectAllRewrites",
+        )
+        assertTrue(
+            hitTestSelectAll.inWholeMilliseconds < 100,
+            "Expected hit-test Select All under 100ms, got $hitTestSelectAll",
+        )
+        assertTrue(
+            hitTestReadOnly.inWholeMilliseconds < 100,
+            "Expected hit-test read-only under 100ms, got $hitTestReadOnly",
+        )
+    }
+
+    @Test
+    fun `markerRewrites and collapsedLinkUrlAtDrawnOffset scale linearly with links`() {
+        val source1000 = buildLargeDocumentWithLinks(lineCount = 1000)
+        val doc1000 = parseMarkdown(source1000)
+        val selectAll1000 = SourceRange(0, source1000.length)
+        val cursorEnd1000 = SourceRange(source1000.length)
+        val readProbe1000 = MarkerOffsets(
+            markerRewrites(source1000, doc1000, cursorEnd1000, editing = false, quotes = true),
+        ).map(doc1000.links.last().labelStart)
+
+        val source4000 = buildLargeDocumentWithLinks(lineCount = 4000)
+        val doc4000 = parseMarkdown(source4000)
+        val selectAll4000 = SourceRange(0, source4000.length)
+        val cursorEnd4000 = SourceRange(source4000.length)
+        val readProbe4000 = MarkerOffsets(
+            markerRewrites(source4000, doc4000, cursorEnd4000, editing = false, quotes = true),
+        ).map(doc4000.links.last().labelStart)
+
+        // 4x input should scale ~4x (linear) rather than ~16x (quadratic).
+        val readOnlyRatio = medianScalingRatio(
+            small = { markerRewrites(source1000, doc1000, cursorEnd1000, editing = false, quotes = true) },
+            large = { markerRewrites(source4000, doc4000, cursorEnd4000, editing = false, quotes = true) },
+        )
+        val selectAllRatio = medianScalingRatio(
+            small = { markerRewrites(source1000, doc1000, selectAll1000, editing = true, quotes = true) },
+            large = { markerRewrites(source4000, doc4000, selectAll4000, editing = true, quotes = true) },
+        )
+        val hitTestRatio = medianScalingRatio(
+            small = {
+                collapsedLinkUrlAtDrawnOffset(source1000, selectAll1000, readProbe1000, editing = true, quotes = true)
+            },
+            large = {
+                collapsedLinkUrlAtDrawnOffset(source4000, selectAll4000, readProbe4000, editing = true, quotes = true)
+            },
+        )
+
+        assertTrue(readOnlyRatio < 10.0, "Expected linear read-only scaling (< 10x), got ${readOnlyRatio}x")
+        assertTrue(selectAllRatio < 10.0, "Expected linear Select All scaling (< 10x), got ${selectAllRatio}x")
+        assertTrue(hitTestRatio < 10.0, "Expected linear hit-test scaling (< 10x), got ${hitTestRatio}x")
     }
 }
