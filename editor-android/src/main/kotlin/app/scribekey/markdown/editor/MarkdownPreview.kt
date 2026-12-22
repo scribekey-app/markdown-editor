@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -17,6 +18,9 @@ import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.safeLinkUrl
+
+/** Host-provided fallback called when [markdownPresentationThemed] fails to open a link. */
+val LocalLinkOpenFailed = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /** Read-only presentation using the editor's parser; source text and search ranges stay intact. */
 fun markdownPresentation(source: AnnotatedString): AnnotatedString = markdownPresentation(
@@ -31,10 +35,14 @@ fun markdownPresentationThemed(
     startsNote: Boolean = true,
     /** A quote's bars; unspecified leaves a `>` line as typed. */
     quote: Color = Color.Unspecified,
+    onLinkOpenFailed: (() -> Unit)? = null,
 ): AnnotatedString {
     val colors = rememberMarkdownPreviewColors()
     val uriHandler = LocalUriHandler.current
-    val openLink: (String) -> Unit = remember(uriHandler) { { url -> runCatching { uriHandler.openUri(url) } } }
+    val onFailed = onLinkOpenFailed ?: LocalLinkOpenFailed.current
+    val openLink: (String) -> Unit = remember(uriHandler, onFailed) {
+        { url -> runCatching { uriHandler.openUri(url) }.onFailure { onFailed?.invoke() } }
+    }
     return markdownPresentation(
         source,
         remember(colors, quote) { colors.copy(quote = quote) },

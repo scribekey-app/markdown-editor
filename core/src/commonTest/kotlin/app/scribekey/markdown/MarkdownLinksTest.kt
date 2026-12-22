@@ -148,4 +148,101 @@ class MarkdownLinksTest {
             collapsedLinkUrlAtDrawnOffset(source, SourceRange(0), drawnOffset = 5, editing = false),
         )
     }
+
+    @Test
+    fun `normalizeLinkUrl prepends https to bare domains and mailto to bare emails`() {
+        assertEquals(LinkUrlResult("https://example.com", null), normalizeLinkUrl("example.com"))
+        assertEquals(LinkUrlResult("https://example.com", null), normalizeLinkUrl("  example.com  "))
+        assertEquals(
+            LinkUrlResult("https://docs.scribekey.app/path?q=1#top", null),
+            normalizeLinkUrl("docs.scribekey.app/path?q=1#top"),
+        )
+        assertEquals(
+            LinkUrlResult("https://example.com:8080/api", null),
+            normalizeLinkUrl("example.com:8080/api"),
+        )
+        assertEquals(
+            LinkUrlResult("mailto:user@example.com", null),
+            normalizeLinkUrl("user@example.com"),
+        )
+        assertEquals(
+            LinkUrlResult("mailto:first.last+tag@sub.example.co.uk", null),
+            normalizeLinkUrl("first.last+tag@sub.example.co.uk"),
+        )
+        assertEquals(
+            LinkUrlResult("https://scribekey.app/docs", null),
+            normalizeLinkUrl("https://scribekey.app/docs"),
+        )
+        assertEquals(
+            LinkUrlResult("http://localhost:3000", null),
+            normalizeLinkUrl("http://localhost:3000"),
+        )
+        assertEquals(
+            LinkUrlResult("mailto:hi@scribekey.app", null),
+            normalizeLinkUrl("mailto:hi@scribekey.app"),
+        )
+    }
+
+    @Test
+    fun `normalizeLinkUrl returns structured errors for blank whitespace bad schemes and missing hosts`() {
+        assertEquals(LinkUrlResult(null, LinkUrlError.Empty), normalizeLinkUrl(""))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Empty), normalizeLinkUrl("   "))
+
+        assertEquals(LinkUrlResult(null, LinkUrlError.Whitespace), normalizeLinkUrl("not a url"))
+        assertEquals(
+            LinkUrlResult(null, LinkUrlError.Whitespace),
+            normalizeLinkUrl("https://example.com/has space"),
+        )
+
+        assertEquals(LinkUrlResult(null, LinkUrlError.Scheme), normalizeLinkUrl("javascript:alert(1)"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Scheme), normalizeLinkUrl("JAVASCRIPT:alert(1)"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Scheme), normalizeLinkUrl("ftp://example.com/file"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Scheme), normalizeLinkUrl("file:///etc/passwd"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Scheme), normalizeLinkUrl("data:text/html,hi"))
+
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("https://"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("https:///missing-host"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("https://?query"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("mailto:"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("not-a-url"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl(".example.com"))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("example."))
+        assertEquals(LinkUrlResult(null, LinkUrlError.Host), normalizeLinkUrl("user@localhost"))
+    }
+
+    @Test
+    fun `parses links whose URLs contain balanced parentheses without truncation`() {
+        val url = "https://en.wikipedia.org/wiki/Markdown_(markup)"
+        val source = "See [Markdown]($url) for details."
+        val doc = parseMarkdown(source)
+        assertEquals(1, doc.links.size)
+        val link = doc.links.single()
+        assertEquals("Markdown", link.text)
+        assertEquals(url, link.url)
+        assertEquals("[Markdown]($url)", source.substring(link.start, link.end))
+
+        val rewrites = markerRewrites(source, SourceRange(0), editing = false)
+        assertSortedNonOverlapping(rewrites, source.length)
+        assertEquals("See Markdown for details.", applyRewrites(source, rewrites))
+
+        val nested = "Read [nested](https://example.com/a_(b_(c))) now"
+        val nestedLink = parseMarkdown(nested).links.single()
+        assertEquals("https://example.com/a_(b_(c))", nestedLink.url)
+        assertEquals("[nested](https://example.com/a_(b_(c)))", nested.substring(nestedLink.start, nestedLink.end))
+
+        val unclosed = "Broken [link](https://example.com/(unclosed)"
+        assertTrue(parseMarkdown(unclosed).links.isEmpty())
+    }
+
+    @Test
+    fun `markerRewrites does not collapse links that fail safeLinkUrl`() {
+        val source = "Keep [note](not a url) and [xss](javascript:alert(1)) and [bare](example.com)\n" +
+            "Safe [ok](https://example.com)"
+        val readRewrites = markerRewrites(source, SourceRange(0), editing = false)
+        assertSortedNonOverlapping(readRewrites, source.length)
+        assertEquals(
+            "Keep [note](not a url) and [xss](javascript:alert(1)) and [bare](example.com)\nSafe ok",
+            applyRewrites(source, readRewrites),
+        )
+    }
 }

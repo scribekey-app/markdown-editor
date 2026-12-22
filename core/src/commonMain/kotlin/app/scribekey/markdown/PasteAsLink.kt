@@ -48,25 +48,160 @@ data class LinkSpan(
     val labelEnd: Int get() = start + 1 + text.length
 }
 
+/** Why a link address entered in a dialog cannot be saved. */
+enum class LinkUrlError {
+    /** The address field is blank. */
+    Empty,
+
+    /** The address contains spaces or control characters. */
+    Whitespace,
+
+    /** The address uses a scheme other than `http`, `https`, or `mailto`. */
+    Scheme,
+
+    /** The address is missing a valid host or recipient. */
+    Host,
+}
+
+/** Normalized link address ready for Markdown, or the [error] explaining why it was rejected. */
+data class LinkUrlResult(
+    val url: String?,
+    val error: LinkUrlError?,
+) {
+    val isValid: Boolean get() = url != null
+}
+
+private const val SCHEME_SEPARATOR = "://"
+private const val MIN_TLD_LENGTH = 2
+
+/**
+ * Normalizes and validates a link address entered in a dialog.
+ *
+ * Explicit `http`, `https`, and `mailto` schemes are accepted when they have a non-empty host or
+ * recipient. Valid bare domains (e.g. `example.com/docs`) receive an `https://` prefix, and valid
+ * bare email addresses (e.g. `user@example.com`) receive a `mailto:` prefix. Any normalized result
+ * is guaranteed to pass [safeLinkUrl].
+ */
+fun normalizeLinkUrl(input: String): LinkUrlResult = LinkUrlNormalizer.normalize(input)
+
+private object LinkUrlNormalizer {
+    fun normalize(input: String): LinkUrlResult {
+        val trimmed = input.trim()
+        return when {
+            trimmed.isEmpty() -> LinkUrlResult(url = null, error = LinkUrlError.Empty)
+            trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) } ->
+                LinkUrlResult(url = null, error = LinkUrlError.Whitespace)
+            else -> normalizeNonBlank(trimmed)
+        }
+    }
+
+    private fun normalizeNonBlank(trimmed: String): LinkUrlResult {
+        val colon = trimmed.indexOf(':')
+        val hasExplicitScheme = colon > 0 && isSchemePrefix(trimmed, colon) && !isHostWithPort(trimmed, colon)
+        return if (hasExplicitScheme) {
+            validateExplicitScheme(trimmed, colon)
+        } else {
+            normalizeSchemeless(trimmed)
+        }
+    }
+
+    private fun validateExplicitScheme(trimmed: String, colon: Int): LinkUrlResult {
+        val scheme = trimmed.substring(0, colon).lowercase()
+        return if (scheme != "http" && scheme != "https" && scheme != "mailto") {
+            LinkUrlResult(url = null, error = LinkUrlError.Scheme)
+        } else {
+            val safe = safeLinkUrl(trimmed)
+            if (safe != null) {
+                LinkUrlResult(url = safe, error = null)
+            } else {
+                LinkUrlResult(url = null, error = LinkUrlError.Host)
+            }
+        }
+    }
+
+    private fun normalizeSchemeless(trimmed: String): LinkUrlResult {
+        val candidate = when {
+            isBareEmail(trimmed) -> "mailto:$trimmed"
+            isBareDomain(trimmed) -> "https://$trimmed"
+            else -> null
+        }
+        val safe = candidate?.let(::safeLinkUrl)
+        return if (safe != null) {
+            LinkUrlResult(url = safe, error = null)
+        } else {
+            LinkUrlResult(url = null, error = LinkUrlError.Host)
+        }
+    }
+
+    private fun isSchemePrefix(text: String, colon: Int): Boolean =
+        (text[0] in 'a'..'z' || text[0] in 'A'..'Z') &&
+            (1 until colon).all { c ->
+                val ch = text[c]
+                ch in 'a'..'z' || ch in 'A'..'Z' || ch.isAsciiDigit() || ch in "+-."
+            }
+
+    private fun isHostWithPort(text: String, colon: Int): Boolean {
+        val hasValidHost = !text.startsWith(SCHEME_SEPARATOR, startIndex = colon) &&
+            isValidDomainHost(text.substring(0, colon))
+        val portEnd = text.indexOfAny(charArrayOf('/', '?', '#'), startIndex = colon + 1)
+            .let { if (it == -1) text.length else it }
+        val port = text.substring(colon + 1, portEnd)
+        return hasValidHost && port.isNotEmpty() && port.all { it.isAsciiDigit() }
+    }
+
+    private fun isBareEmail(text: String): Boolean {
+        val at = text.indexOf('@')
+        val hasSingleAt = at > 0 && at == text.lastIndexOf('@') && at < text.lastIndex
+        return hasSingleAt && text.none { it in "/?#" } && isValidDomainHost(text.substring(at + 1))
+    }
+
+    private fun isBareDomain(text: String): Boolean {
+        val hostEnd = text.indexOfAny(charArrayOf('/', '?', '#', ':'))
+            .let { if (it == -1) text.length else it }
+        return hostEnd > 0 && isValidDomainHost(text.substring(0, hostEnd))
+    }
+
+    private fun isValidDomainHost(host: String): Boolean {
+        val dot = host.lastIndexOf('.')
+        val labels = if (dot > 0 && dot < host.lastIndex) host.split('.') else emptyList()
+        val tld = labels.lastOrNull().orEmpty()
+        return labels.isNotEmpty() &&
+            labels.all(::isValidDomainLabel) &&
+            tld.length >= MIN_TLD_LENGTH &&
+            tld.all { it in 'a'..'z' || it in 'A'..'Z' }
+    }
+
+    private fun isValidDomainLabel(label: String): Boolean =
+        label.isNotEmpty() &&
+            label.first() != '-' &&
+            label.last() != '-' &&
+            label.all {
+                it in 'a'..'z' || it in 'A'..'Z' || it.isAsciiDigit() || it == '-' || PhoneUnicode.isLetter(it.code)
+            }
+}
+
 /**
  * [url] trimmed and validated for opening, or null when its scheme is missing, malformed, or not
  * one of the allowed safe schemes (`http`, `https`, `mailto`).
  */
 fun safeLinkUrl(url: String): String? {
     val trimmed = url.trim()
-    if (trimmed.isEmpty() || trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }) return null
     val colon = trimmed.indexOf(':')
-    if (colon <= 0) return null
-    return when (trimmed.substring(0, colon).lowercase()) {
-        "http", "https" -> {
-            val authorityStart = colon + 3
-            val hasSlashes = trimmed.length > authorityStart &&
-                trimmed[colon + 1] == '/' &&
-                trimmed[colon + 2] == '/'
-            if (hasSlashes && trimmed[authorityStart] != '/') trimmed else null
+    val hasControlOrSpace = trimmed.any { it <= ' ' || PhoneUnicode.isWhitespace(it) }
+    return if (trimmed.isEmpty() || hasControlOrSpace || colon <= 0) {
+        null
+    } else {
+        when (trimmed.substring(0, colon).lowercase()) {
+            "http", "https" -> {
+                val authorityStart = colon + SCHEME_SEPARATOR.length
+                val hasHost = trimmed.startsWith(SCHEME_SEPARATOR, startIndex = colon) &&
+                    trimmed.length > authorityStart &&
+                    trimmed[authorityStart] !in "/?#:"
+                trimmed.takeIf { hasHost }
+            }
+            "mailto" -> trimmed.takeIf { it.length > colon + 1 }
+            else -> null
         }
-        "mailto" -> if (trimmed.length > colon + 1) trimmed else null
-        else -> null
     }
 }
 
@@ -141,7 +276,7 @@ private fun scanLinkFrom(
             nestedOpen in (open + 1) until closeIndex && !codeSpans.containsOffset(nestedOpen)
         }
     val paren = close?.plus(1)?.takeIf { it < lineEnd && source[it] == '(' }
-    val end = paren?.let { start -> source.indexOf(')', start + 1).takeIf { it in (start + 1) until lineEnd } }
+    val end = paren?.let { start -> findClosingParen(source, start, lineEnd) }
     val delimitersClear = close != null &&
         paren != null &&
         end != null &&
@@ -158,6 +293,20 @@ private fun scanLinkFrom(
     } else {
         null
     }
+}
+
+private fun findClosingParen(source: CharSequence, openParen: Int, lineEnd: Int): Int? {
+    var depth = 0
+    var i = openParen + 1
+    while (i < lineEnd) {
+        when (source[i]) {
+            '\\' -> i++
+            '(' -> depth++
+            ')' -> if (depth == 0) return i else depth--
+        }
+        i++
+    }
+    return null
 }
 
 private fun List<InlineSpan>.containsOffset(offset: Int): Boolean =
