@@ -1,7 +1,5 @@
 package app.scribekey.markdown
 
-import kotlin.concurrent.Volatile
-
 /**
  * Markdown source, described as offsets into the string it came from.
  *
@@ -158,25 +156,20 @@ const val CODE_FENCE = "```"
  * passes false, so a `---` line there stays what it is everywhere but a note's start.
  */
 fun parseMarkdown(source: CharSequence, startsNote: Boolean = true): MarkdownDocument {
-    val last = lastParse?.takeIf { it.startsNote == startsNote && it.source == source }
-    if (source is String && last != null) return last.document
+    val cacheable = source is String && source.length <= MarkdownParseCache.MAX_SOURCE_LENGTH
+    if (cacheable) {
+        MarkdownParseCache.get(source, startsNote)?.let { return it }
+    }
     val frontmatter = if (startsNote) frontmatterOf(source) else null
     val frontmatterEnd = frontmatter?.end ?: 0
     val lines = parseLines(source, frontmatterEnd = frontmatterEnd)
     val parsed = parseInlineAndLinks(source, lines, frontmatterEnd)
     val document = MarkdownDocument(lines, parsed.inline, frontmatter, parsed.links)
-    if (source is String) lastParse = LastParse(source, startsNote, document)
+    if (cacheable) {
+        MarkdownParseCache.put(source, startsNote, document)
+    }
     return document
 }
-
-/**
- * The last string parsed and its result. Drawing one keystroke asks for the same string's parse
- * three times (markers, styles, quiet newlines); compared by content, so it can never be stale.
- */
-@Volatile
-private var lastParse: LastParse? = null
-
-private class LastParse(val source: String, val startsNote: Boolean, val document: MarkdownDocument)
 
 /**
  * Only the lines from [startOffset] to [endOffset], and the inline runs on them, with offsets into
