@@ -59,7 +59,8 @@ fun Modifier.taskCheckboxTaps(
         val glyph = drawnAt(down.position)?.let { listGlyphLineAt(source, it, editing(), selection, diagrams) }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) {
-            if (onLinkClick != null) {
+            // Edit mode taps place the caret; only read-only mode opens a collapsed link on one tap.
+            if (onLinkClick != null && shouldInterceptCollapsedLinkTap(drag.editable, editing())) {
                 val linkAt = { at: Offset ->
                     linkUrlAt(at, layoutResult()) { rawOffset ->
                         collapsedLinkUrlAtDrawnOffset(
@@ -173,3 +174,7 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
+
+/** One tap opens a collapsed link only in read-only mode; while editing, the tap places the caret. */
+internal fun shouldInterceptCollapsedLinkTap(editable: Boolean, editing: Boolean): Boolean =
+    !editable && !editing
