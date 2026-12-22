@@ -115,7 +115,8 @@ internal fun linksOn(
     val links = mutableListOf<LinkSpan>()
     var at = line.markerEnd
     while (at < line.end) {
-        val open = source.indexOf('[', at).takeIf { it in at until line.end } ?: break
+        val open = source.indexOfChar('[', at, line.end)
+        if (open == -1) break
         val span = if (codeSpans.containsOffset(open)) null else scanLinkFrom(source, open, line.end, codeSpans)
         if (span != null) {
             links += span
@@ -133,14 +134,14 @@ private fun scanLinkFrom(
     lineEnd: Int,
     codeSpans: List<InlineSpan>,
 ): LinkSpan? {
-    val close = source.indexOf(']', open + 1)
-        .takeIf { it in (open + 1) until lineEnd }
+    val close = source.indexOfChar(']', open + 1, lineEnd)
+        .takeIf { it != -1 }
         ?.takeUnless { closeIndex ->
-            val nestedOpen = source.indexOf('[', open + 1)
-            nestedOpen in (open + 1) until closeIndex && !codeSpans.containsOffset(nestedOpen)
+            val nestedOpen = source.indexOfChar('[', open + 1, closeIndex)
+            nestedOpen != -1 && !codeSpans.containsOffset(nestedOpen)
         }
     val paren = close?.plus(1)?.takeIf { it < lineEnd && source[it] == '(' }
-    val end = paren?.let { start -> source.indexOf(')', start + 1).takeIf { it in (start + 1) until lineEnd } }
+    val end = paren?.let { start -> source.indexOfChar(')', start + 1, lineEnd).takeIf { it != -1 } }
     val delimitersClear = close != null &&
         paren != null &&
         end != null &&

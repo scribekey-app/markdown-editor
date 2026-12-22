@@ -71,6 +71,65 @@ class MarkdownLinesTest {
         assertEquals(" ", taskToggleAtSourceOffset(source, source.length, SourceRange(source.length))?.replacement)
     }
 
+    @Test
+    fun `parseMarkdownLines never reads beyond windowEnd on a 10000-line note`() {
+        val note = List(10_000) { i -> "Line $i ordinary body text without fences" }.joinToString("\n")
+        val line1Start = note.indexOf('\n') + 1
+        val line1End = note.indexOf('\n', line1Start)
+        var maxReadIndex = -1
+        var readsPastWindowEnd = 0
+        val counting = CountingCharSequence(note) { index ->
+            if (index > maxReadIndex) maxReadIndex = index
+            if (index > line1End) readsPastWindowEnd++
+        }
+
+        val doc = parseMarkdownLines(counting, line1Start, line1Start + 5)
+
+        assertEquals(1, doc.lines.size)
+        assertEquals(0, readsPastWindowEnd, "Read past windowEnd=$line1End (maxReadIndex=$maxReadIndex)")
+        assertTrue(maxReadIndex <= line1End, "Expected maxReadIndex <= $line1End but was $maxReadIndex")
+    }
+
+    @Test
+    fun `bounded search helpers respect range edges and invalid bounds`() {
+        assertEquals(-1, "abc".indexOfChar('a', startIndex = 2, endExclusive = 2))
+        assertEquals(-1, "abc".indexOfChar('a', startIndex = -1, endExclusive = 3))
+        assertEquals(-1, "abc".indexOfChar('a', startIndex = 0, endExclusive = 4))
+        assertEquals(-1, "abc".indexOfChar('c', startIndex = 0, endExclusive = 2))
+        assertEquals(2, "abc".indexOfChar('c', startIndex = 0, endExclusive = 3))
+
+        assertEquals(-1, "```".indexOfBounded("```", startIndex = 0, endExclusive = 2))
+        assertEquals(0, "```".indexOfBounded("```", startIndex = 0, endExclusive = 3))
+        assertEquals(-1, "```".indexOfBounded("```", startIndex = -1, endExclusive = 3))
+        assertEquals(-1, "```".indexOfBounded("```", startIndex = 0, endExclusive = 4))
+
+        // 3-character fence ending right before lineStart still opens the fence.
+        val source = "```\ncode line\nplain tail"
+        val line1Start = source.indexOf('\n') + 1
+        val doc = parseMarkdownLines(source, line1Start, line1Start + 4)
+        assertEquals(BlockKind.Code, doc.lines.single().kind)
+    }
+
+    private class CountingCharSequence(
+        private val delegate: CharSequence,
+        private val offset: Int = 0,
+        override val length: Int = delegate.length,
+        private val onRead: (Int) -> Unit,
+    ) : CharSequence {
+        override fun get(index: Int): Char {
+            onRead(offset + index)
+            return delegate[offset + index]
+        }
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            CountingCharSequence(delegate, offset + startIndex, endIndex - startIndex, onRead)
+
+        override fun toString(): String {
+            for (i in 0 until length) onRead(offset + i)
+            return delegate.subSequence(offset, offset + length).toString()
+        }
+    }
+
     private fun forEverySelection(check: (String, SourceRange) -> Unit) {
         documents.forEach { source ->
             for (start in 0..source.length) {
