@@ -119,6 +119,7 @@ private fun markdownMarkerRewrites(
         }
     }
     val linkDelimiters = document.links
+        .filter { safeLinkUrl(it.url) != null }
         .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
         .flatMap {
             listOf(

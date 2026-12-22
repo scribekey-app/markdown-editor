@@ -240,7 +240,7 @@ class MarkdownPreviewTest {
             onLinkClick = { clicked += it },
         )
 
-        assertEquals("Open docs, mail, and bad or local.", shown.text)
+        assertEquals("Open docs, mail, and [bad](javascript:void) or [local](file:///etc/passwd).", shown.text)
         val links = shown.getLinkAnnotations(0, shown.length)
         assertEquals(2, links.size)
 
