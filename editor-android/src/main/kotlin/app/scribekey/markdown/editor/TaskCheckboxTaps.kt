@@ -5,6 +5,7 @@ import app.scribekey.markdown.listGlyphLineAt
 import app.scribekey.markdown.moveListItem
 import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.MarkdownLine
+import app.scribekey.markdown.MarkerRewrite
 import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.TextEdit
 import app.scribekey.markdown.collapsedLinkUrlAtDrawnOffset
@@ -15,10 +16,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextRange
 
 /**
  * Observes checkbox taps and list drags without taking ordinary caret movement away from the text
@@ -61,48 +65,15 @@ fun Modifier.taskCheckboxTaps(
         }
         val item = glyph ?: edit?.let { parseMarkdown(source).lineAt(it.start) }
         if (item == null) {
-            if (onLinkClick != null) {
-                val linkAt = { at: Offset ->
-                    layoutResult()?.let { layout ->
-                        val line = layout.getLineForVerticalPosition(at.y)
-                        val withinLine = at.y >= layout.getLineTop(line) &&
-                            at.y <= layout.getLineBottom(line) &&
-                            at.x >= layout.getLineLeft(line) &&
-                            at.x <= layout.getLineRight(line)
-                        if (!withinLine) return@let null
-                        val drawn = withoutSlots(layout.getOffsetForPosition(at), slots())
-                        collapsedLinkUrlAtDrawnOffset(
-                            source = source,
-                            selection = selection.toSourceRange(),
-                            drawnOffset = drawn,
-                            editing = editing(),
-                            diagrams = diagrams.asRewrites(),
-                        )
-                    }
-                }
-                val linkUrl = linkAt(down.position)
-                if (linkUrl != null) {
-                    val slop = viewConfiguration.touchSlop
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (change.changedToUpIgnoreConsumed() &&
-                                (change.position - down.position).getDistance() <= slop &&
-                                textState.text.toString() == source &&
-                                linkAt(change.position) == linkUrl
-                            ) {
-                                change.consume()
-                                onLinkClick(linkUrl)
-                            }
-                            break
-                        }
-                        if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
-                            break
-                        }
-                    }
-                }
-            }
+            val lookup = CollapsedLinkLookup(source, selection, editing = false, slots(), diagrams.asRewrites())
+            awaitCollapsedLinkTap(
+                down = down,
+                source = source,
+                textState = textState,
+                linkAt = { lookup.urlAt(layoutResult(), it) },
+                onLinkClick = onLinkClick,
+                readOnly = shouldInterceptCollapsedLinkTap(drag.editable, editing()),
+            )
             return@awaitEachGesture
         }
         down.consume()
@@ -141,3 +112,71 @@ private fun tapCaret(item: MarkdownLine, tapped: Int?, toSource: (Int) -> Int): 
 /** A drawn offset with the card slots before it taken out: its place in the rewritten text. */
 fun withoutSlots(drawn: Int, slots: List<Pair<Int, InlineMark>>): Int =
     drawn - slots.sumOf { (at, mark) -> if (at < drawn) minOf(mark.glyph.length, drawn - at) else 0 }
+
+/** Collapsed links open on a single tap only while the field is in read-only mode. */
+internal fun shouldInterceptCollapsedLinkTap(editable: Boolean, editing: Boolean): Boolean =
+    !editable && !editing
+
+private data class CollapsedLinkLookup(
+    val source: String,
+    val selection: TextRange,
+    val editing: Boolean,
+    val slots: List<Pair<Int, InlineMark>>,
+    val diagrams: List<MarkerRewrite>,
+) {
+    fun urlAt(layout: TextLayoutResult?, at: Offset): String? =
+        drawnOffsetInBounds(layout, at, slots)?.let { drawn ->
+            collapsedLinkUrlAtDrawnOffset(
+                source = source,
+                selection = selection.toSourceRange(),
+                drawnOffset = drawn,
+                editing = editing,
+                diagrams = diagrams,
+            )
+        }
+}
+
+private fun drawnOffsetInBounds(
+    layout: TextLayoutResult?,
+    at: Offset,
+    slots: List<Pair<Int, InlineMark>>,
+): Int? = layout?.let { resolved ->
+    val line = resolved.getLineForVerticalPosition(at.y)
+    val withinY = at.y in resolved.getLineTop(line)..resolved.getLineBottom(line)
+    val withinX = at.x in resolved.getLineLeft(line)..resolved.getLineRight(line)
+    if (withinY && withinX) withoutSlots(resolved.getOffsetForPosition(at), slots) else null
+}
+
+private suspend fun AwaitPointerEventScope.awaitCollapsedLinkTap(
+    down: PointerInputChange,
+    source: String,
+    textState: TextFieldState,
+    linkAt: (Offset) -> String?,
+    onLinkClick: ((String) -> Unit)?,
+    readOnly: Boolean,
+) {
+    val handler = onLinkClick?.takeIf { readOnly } ?: return
+    val linkUrl = linkAt(down.position) ?: return
+    val slop = viewConfiguration.touchSlop
+    var tracking = true
+    while (tracking) {
+        val event = awaitPointerEvent(PointerEventPass.Initial)
+        val change = event.changes.firstOrNull { it.id == down.id }
+        if (change == null || !change.pressed) {
+            val up = change?.takeIf { isWithinTapSlop(it, down.position, slop) }
+            if (up != null && textState.text.toString() == source && linkAt(up.position) == linkUrl) {
+                up.consume()
+                handler(linkUrl)
+            }
+            tracking = false
+        } else if (event.changes.size > 1 || (change.position - down.position).getDistance() > slop) {
+            tracking = false
+        }
+    }
+}
+
+private fun isWithinTapSlop(
+    change: PointerInputChange,
+    downPosition: Offset,
+    slop: Float,
+): Boolean = change.changedToUpIgnoreConsumed() && (change.position - downPosition).getDistance() <= slop
