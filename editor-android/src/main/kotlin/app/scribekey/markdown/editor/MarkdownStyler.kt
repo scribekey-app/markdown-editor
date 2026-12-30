@@ -107,6 +107,8 @@ class MarkdownOutputTransformation(
     private val markSlotWidth: TextUnit = DefaultBodySize,
     /** Drawn blocks, each shown as a line as tall as its drawing, which the host draws over it. */
     private val diagrams: (String) -> List<BlockSlot> = { emptyList() },
+    /** Find-in-document highlights overlaid independently of [marks]; never stored. */
+    private val findHighlights: FindHighlightLayer? = null,
 ) : OutputTransformation {
 
     private val flagStyle = marks?.let { SpanStyle(color = Color(it.onHighlight), background = Color(it.highlight)) }
@@ -167,6 +169,7 @@ class MarkdownOutputTransformation(
             val end = shifted(offsets.map(flag.end))
             if (end > start) addStyle(flagStyle, start, end)
         }
+        applyFindHighlights(source.length, offsets, insertOffsets)
         addMomentSlotStyles(inserts)
         drawnDiagrams.forEach { diagram ->
             val at = offsets.map(diagram.start).let { it + insertOffsets.insertedBefore(it, atOffset = true) }
@@ -175,6 +178,16 @@ class MarkdownOutputTransformation(
         }
         // Output-only lines extend the field's own scroll range without changing the transcript.
         if (trailingBlankLines > 0) append("\n".repeat(trailingBlankLines))
+    }
+
+    private fun TextFieldBuffer.applyFindHighlights(
+        sourceLength: Int,
+        offsets: MarkerOffsets,
+        insertOffsets: MarkInsertOffsets,
+    ) {
+        findHighlightSpans(sourceLength, findHighlights, offsets, insertOffsets, length).forEach { span ->
+            addStyle(span.style, span.start, span.end)
+        }
     }
 
     /** Each mark's slot: an inline mark's widened space, or a line mark's line as tall as the mark. */
@@ -222,10 +235,11 @@ fun rememberMarkdownTransformation(
     marks: InlineMarkLayer? = null,
     editing: Boolean = true,
     diagrams: (String) -> List<BlockSlot> = { emptyList() },
+    findHighlights: FindHighlightLayer? = null,
 ): OutputTransformation {
     val markSlotWidth = with(LocalDensity.current) { marks?.widthDp?.dp?.toSp() } ?: DefaultBodySize
     val transformation = rememberUpdatedState(
-        remember(style, trailingBlankLines, marks, editing, markSlotWidth, diagrams) {
+        remember(style, trailingBlankLines, marks, editing, markSlotWidth, diagrams, findHighlights) {
             MarkdownOutputTransformation(
                 style.markdownColors(),
                 bodySize = style.bodySp.sp,
@@ -235,6 +249,7 @@ fun rememberMarkdownTransformation(
                 marks = marks,
                 markSlotWidth = markSlotWidth,
                 diagrams = diagrams,
+                findHighlights = findHighlights,
             )
         },
     )

@@ -7,6 +7,7 @@ package app.scribekey.markdown.editor
 import app.scribekey.markdown.sourceOffsetAtDrawn
 import app.scribekey.markdown.listGlyphLineAt
 import app.scribekey.markdown.moveListItem
+import app.scribekey.markdown.MarkerOffsets
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.TextEdit
 import app.scribekey.markdown.markerRewrites
@@ -15,6 +16,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.AnnotatedString
@@ -112,8 +115,31 @@ internal fun ReaderPartText(
     onEdit: ((TextEdit) -> Unit)?,
     editorStyle: EditorStyle,
     modifier: Modifier = Modifier,
+    findHighlights: FindHighlightLayer? = null,
+    onActiveMatchTop: ((Float) -> Unit)? = null,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val partFind = remember(findHighlights, partStart, partText.length) {
+        findHighlights?.slice(partStart, partStart + partText.length)
+    }
+    if (onActiveMatchTop != null && partFind != null && partFind.activeIndex in partFind.matches.indices) {
+        val activeRange = partFind.matches[partFind.activeIndex]
+        LaunchedEffect(activeRange, layout, partText, startsNote, editorStyle.quoteColor) {
+            val currentLayout = layout ?: return@LaunchedEffect
+            val rewrites = markerRewrites(
+                partText,
+                SourceRange(0),
+                editing = false,
+                startsNote = startsNote,
+                quotes = editorStyle.quoteColor.isSpecified,
+            )
+            val drawnOffset = MarkerOffsets(rewrites)
+                .map(activeRange.min.coerceIn(0, partText.length))
+                .coerceIn(0, currentLayout.layoutInput.text.length)
+            val line = currentLayout.getLineForOffset(drawnOffset)
+            onActiveMatchTop(currentLayout.getLineTop(line))
+        }
+    }
     val interactive = if (onEdit == null) {
         Modifier
     } else {
@@ -127,7 +153,12 @@ internal fun ReaderPartText(
     }
     val quotes = remember(partText, startsNote, editorStyle.quote) { readerQuotes(partText, startsNote, editorStyle) }
     Text(
-        markdownPresentationThemed(AnnotatedString(partText), startsNote, editorStyle.quoteColor),
+        markdownPresentationThemed(
+            AnnotatedString(partText),
+            startsNote,
+            editorStyle.quoteColor,
+            findHighlights = partFind,
+        ),
         modifier.then(interactive).quoteBars(editorStyle, { layout }, { quotes }),
         color = color,
         style = style,
