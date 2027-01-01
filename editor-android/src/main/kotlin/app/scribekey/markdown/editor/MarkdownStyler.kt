@@ -13,6 +13,7 @@ import app.scribekey.markdown.UNCHECKED_GLYPH
 import app.scribekey.markdown.CHECKED_GLYPH
 import app.scribekey.markdown.markerRewrites
 import app.scribekey.markdown.MarkerOffsets
+import app.scribekey.markdown.safeLinkUrl
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.runtime.Composable
@@ -288,7 +289,7 @@ internal fun MarkdownDocument.markdownStyles(
         }
     }
     links.forEach { link ->
-        if (link.labelEnd > link.labelStart) {
+        if (link.labelEnd > link.labelStart && safeLinkUrl(link.url) != null) {
             styles += MarkdownStyle.Span(
                 SpanStyle(
                     color = colors.link.takeOrElse { colors.heading },
@@ -434,11 +435,13 @@ private fun syntaxStyles(document: MarkdownDocument, syntaxColor: Color): List<M
             MarkdownStyle.Span(dim, it.end - it.markerLength, it.end),
         )
     }
-    val linkDelimiters = document.links.flatMap {
-        listOf(
-            MarkdownStyle.Span(dim, it.start, it.labelStart),
-            MarkdownStyle.Span(dim, it.labelEnd, it.end),
-        )
-    }
+    val linkDelimiters = document.links
+        .filter { safeLinkUrl(it.url) != null }
+        .flatMap {
+            listOf(
+                MarkdownStyle.Span(dim, it.start, it.labelStart),
+                MarkdownStyle.Span(dim, it.labelEnd, it.end),
+            )
+        }
     return markers + delimiters + linkDelimiters
 }

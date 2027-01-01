@@ -356,6 +356,7 @@ class MarkerRewritesTest {
                 }
             }
         val linkDelimiters = document.links
+            .filter { safeLinkUrl(it.url) != null }
             .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
             .flatMap {
                 listOf(
@@ -550,6 +551,7 @@ class MarkerRewritesLinkSweepTest {
                 }
             }
         val linkDelimiters = document.links
+            .filter { safeLinkUrl(it.url) != null }
             .filterNot { link -> editingLines.any { link.start >= it.start && link.start <= it.end } }
             .flatMap {
                 listOf(

@@ -529,4 +529,16 @@ class MarkdownStylerTest {
         assertEquals(8, label.end)
         assertTrue(spans.none { it.style.color == syntax })
     }
+
+    @Test
+    fun `invalid links receive neither link styling nor dimmed syntax styling`() {
+        val linkColor = Color.Cyan
+        val themed = colors.copy(link = linkColor)
+        val source = "Plain [note](not a url) and [bad](javascript:alert(1)) and [bare](example.com)"
+        val spans = markdownStyles(source, themed).filterIsInstance<MarkdownStyle.Span>()
+
+        assertTrue(spans.none { it.style.color == linkColor })
+        assertTrue(spans.none { it.style.textDecoration == androidx.compose.ui.text.style.TextDecoration.Underline })
+        assertTrue(spans.none { it.style.color == syntax })
+    }
 }
