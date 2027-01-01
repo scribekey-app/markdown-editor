@@ -68,7 +68,10 @@ class MarkdownLinksTest {
         val source = "[**bold** link](https://example.com/_api_guide_/~~v1~~/==new==)"
         val doc = parseMarkdown(source)
         assertEquals(1, doc.links.size)
-        assertEquals(listOf(Emphasis.Bold to "**bold**"), doc.inline.map { it.emphasis to source.substring(it.start, it.end) })
+        assertEquals(
+            listOf(Emphasis.Bold to "**bold**"),
+            doc.inline.map { it.emphasis to source.substring(it.start, it.end) },
+        )
         val rewrites = markerRewrites(source, SourceRange(0), editing = false)
         assertSortedNonOverlapping(rewrites, source.length)
         assertEquals("bold link", applyRewrites(source, rewrites))
@@ -244,5 +247,52 @@ class MarkdownLinksTest {
             "Keep [note](not a url) and [xss](javascript:alert(1)) and [bare](example.com)\nSafe ok",
             applyRewrites(source, readRewrites),
         )
+    }
+
+    @Test
+    fun `parseMarkdown stays linear in character reads with a trailing bracket on a 5000-line note`() {
+        val note = List(5_000) { i -> "Line $i with ordinary prose text" }.joinToString("\n") + "\n["
+        var reads = 0L
+        val counting = CountingCharSequence(note) { reads++ }
+
+        val doc = parseMarkdown(counting)
+
+        assertTrue(doc.links.isEmpty())
+        val limit = 20L * note.length
+        assertTrue(reads < limit, "Expected linear reads < $limit for length ${note.length}, got $reads")
+    }
+
+    @Test
+    fun `bounded link scanning preserves empty labels nested brackets and inline code exclusions`() {
+        val source = "[]() and [a [b](https://nested.example) and [c `[` d](https://code.example) and [unclosed"
+        val doc = parseMarkdown(source)
+        assertEquals(
+            listOf(
+                "" to "",
+                "b" to "https://nested.example",
+                "c `[` d" to "https://code.example",
+            ),
+            doc.links.map { it.text to it.url },
+        )
+    }
+
+    private class CountingCharSequence(
+        private val delegate: CharSequence,
+        private val offset: Int = 0,
+        override val length: Int = delegate.length,
+        private val onRead: () -> Unit,
+    ) : CharSequence {
+        override fun get(index: Int): Char {
+            onRead()
+            return delegate[offset + index]
+        }
+
+        override fun subSequence(startIndex: Int, endIndex: Int): CharSequence =
+            CountingCharSequence(delegate, offset + startIndex, endIndex - startIndex, onRead)
+
+        override fun toString(): String {
+            repeat(length) { onRead() }
+            return delegate.subSequence(offset, offset + length).toString()
+        }
     }
 }

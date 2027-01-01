@@ -272,7 +272,12 @@ class MarkdownPreviewTest {
         val source = "- [ ] Read [docs](https://scribekey.app)"
         val shown = markdownPresentation(androidx.compose.ui.text.AnnotatedString(source), previewColors())
         assertEquals("☐ Read docs", shown.text)
-        val toggle = app.scribekey.markdown.taskToggleAtDrawnOffset(source, SourceRange(0), drawnOffset = 0, editing = false)
+        val toggle = app.scribekey.markdown.taskToggleAtDrawnOffset(
+            source,
+            SourceRange(0),
+            drawnOffset = 0,
+            editing = false,
+        )
         assertEquals("- [x] Read [docs](https://scribekey.app)", toggle?.applyTo(source))
     }
 }
