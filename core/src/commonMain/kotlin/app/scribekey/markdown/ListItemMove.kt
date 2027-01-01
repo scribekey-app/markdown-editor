@@ -74,8 +74,12 @@ fun isListItemLine(source: String, line: MarkdownLine): Boolean = ListLines(sour
  * The numbered item whose `1.` or `1)` holds source offset [at], up to just past its delimiter,
  * where a tap on the delimiter's right half lands. Null anywhere else.
  */
-fun listNumberLineAt(source: String, at: Int, startsNote: Boolean = true): MarkdownLine? {
-    val list = ListLines(source, parseMarkdown(source, startsNote).lines)
+fun listNumberLineAt(source: String, at: Int, startsNote: Boolean = true): MarkdownLine? =
+    listNumberLineAt(source, parseMarkdown(source, startsNote), at)
+
+/** [listNumberLineAt] over a pre-parsed [document], avoiding a second parse. */
+fun listNumberLineAt(source: String, document: MarkdownDocument, at: Int): MarkdownLine? {
+    val list = ListLines(source, document.lines)
     val index = list.indexAt(at.coerceIn(0, source.length))
     val number = list.numberAt(index) ?: return null
     return list.lines[index].takeIf { at in it.start..number.last + 1 }

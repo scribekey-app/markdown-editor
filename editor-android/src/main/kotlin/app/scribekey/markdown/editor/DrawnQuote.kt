@@ -12,6 +12,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.compose.ui.unit.dp
 import app.scribekey.markdown.MarkerOffsets
+import app.scribekey.markdown.MarkerRewrite
 import app.scribekey.markdown.QUOTE_LEVEL_GLYPH
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.markerRewrites
@@ -32,7 +33,18 @@ fun drawnQuotes(
     editing: Boolean,
     drawn: (Int) -> Int,
     startsNote: Boolean = true,
-): List<DrawnQuote> = markerRewrites(source, selection, editing, startsNote = startsNote, quotes = true)
+): List<DrawnQuote> = drawnQuotes(
+    source = source,
+    rewrites = markerRewrites(source, selection, editing, startsNote = startsNote, quotes = true),
+    drawn = drawn,
+)
+
+/** [drawnQuotes] over precomputed [rewrites] (with `quotes = true`). */
+fun drawnQuotes(
+    source: CharSequence,
+    rewrites: List<MarkerRewrite>,
+    drawn: (Int) -> Int,
+): List<DrawnQuote> = rewrites
     .filter { QUOTE_LEVEL_GLYPH in it.replacement }
     .map { rewrite ->
         val start = drawn(rewrite.start)
@@ -42,10 +54,21 @@ fun drawnQuotes(
     }
 
 /** A read-only piece's quote lines, where nothing is being edited: none when [style] draws no quotes. */
-fun readerQuotes(partText: String, startsNote: Boolean, style: EditorStyle): List<DrawnQuote> {
+fun readerQuotes(partText: String, startsNote: Boolean, style: EditorStyle): List<DrawnQuote> =
+    readerQuotes(partText, startsNote, style) { text, starts ->
+        markerRewrites(text, SourceRange(0), editing = false, startsNote = starts, quotes = true)
+    }
+
+internal fun readerQuotes(
+    partText: String,
+    startsNote: Boolean,
+    style: EditorStyle,
+    computeRewrites: (String, Boolean) -> List<MarkerRewrite>,
+): List<DrawnQuote> {
     if (style.quote == null) return emptyList()
-    val offsets = MarkerOffsets(markerRewrites(partText, SourceRange(0), editing = false, startsNote = startsNote))
-    return drawnQuotes(partText, SourceRange(0), editing = false, offsets::map, startsNote)
+    val rewrites = computeRewrites(partText, startsNote)
+    val offsets = MarkerOffsets(rewrites)
+    return drawnQuotes(partText, rewrites, offsets::map)
 }
 
 /**

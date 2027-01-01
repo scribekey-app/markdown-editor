@@ -60,41 +60,8 @@ fun markerRewrites(
 ): List<MarkerRewrite> {
     val markers = markdownMarkerRewrites(source, document, selection, editing, quotes)
     if (diagrams.isEmpty()) return markers
-    val outside = filterOutsideDiagrams(markers, diagrams)
+    val outside = RewriteIntervalFilter.outsideDiagrams(markers, diagrams)
     return (outside + diagrams).sortedBy { it.start }
-}
-
-private fun filterOutsideDiagrams(
-    markers: List<MarkerRewrite>,
-    diagrams: List<MarkerRewrite>,
-): List<MarkerRewrite> {
-    if (markers.isEmpty()) return emptyList()
-    val sorted = if (diagrams.size <= 1) diagrams else diagrams.sortedBy { it.start }
-    val mergedStarts = IntArray(sorted.size)
-    val mergedEnds = IntArray(sorted.size)
-    var mergedCount = 0
-    for (diagram in sorted) {
-        if (mergedCount > 0 && diagram.start <= mergedEnds[mergedCount - 1]) {
-            if (diagram.end > mergedEnds[mergedCount - 1]) {
-                mergedEnds[mergedCount - 1] = diagram.end
-            }
-        } else {
-            mergedStarts[mergedCount] = diagram.start
-            mergedEnds[mergedCount] = diagram.end
-            mergedCount++
-        }
-    }
-    val outside = ArrayList<MarkerRewrite>(markers.size)
-    var diagramIndex = 0
-    for (marker in markers) {
-        while (diagramIndex < mergedCount && mergedEnds[diagramIndex] <= marker.start) {
-            diagramIndex++
-        }
-        if (diagramIndex == mergedCount || mergedStarts[diagramIndex] >= marker.end) {
-            outside += marker
-        }
-    }
-    return outside
 }
 
 private fun markdownMarkerRewrites(
@@ -134,27 +101,62 @@ private fun markdownMarkerRewrites(
                 MarkerRewrite(it.end - it.markerLength, it.end, ""),
             )
         }
-    val delimiters = filterOutsideSortedIntervals(rawDelimiters, linkDelimiters)
+    val delimiters = RewriteIntervalFilter.outsideSortedIntervals(rawDelimiters, linkDelimiters)
     return (blocks + delimiters + linkDelimiters).sortedBy { it.start }
 }
 
-private fun filterOutsideSortedIntervals(
-    delimiters: List<MarkerRewrite>,
-    intervals: List<MarkerRewrite>,
-): List<MarkerRewrite> {
-    if (delimiters.isEmpty() || intervals.isEmpty()) return delimiters
-    val sorted = delimiters.sortedBy { it.start }
-    val kept = ArrayList<MarkerRewrite>(sorted.size)
-    var intervalIndex = 0
-    for (delimiter in sorted) {
-        while (intervalIndex < intervals.size && intervals[intervalIndex].end <= delimiter.start) {
-            intervalIndex++
+private object RewriteIntervalFilter {
+    fun outsideDiagrams(
+        markers: List<MarkerRewrite>,
+        diagrams: List<MarkerRewrite>,
+    ): List<MarkerRewrite> {
+        if (markers.isEmpty()) return emptyList()
+        val sorted = if (diagrams.size <= 1) diagrams else diagrams.sortedBy { it.start }
+        val mergedStarts = IntArray(sorted.size)
+        val mergedEnds = IntArray(sorted.size)
+        var mergedCount = 0
+        for (diagram in sorted) {
+            if (mergedCount > 0 && diagram.start <= mergedEnds[mergedCount - 1]) {
+                if (diagram.end > mergedEnds[mergedCount - 1]) {
+                    mergedEnds[mergedCount - 1] = diagram.end
+                }
+            } else {
+                mergedStarts[mergedCount] = diagram.start
+                mergedEnds[mergedCount] = diagram.end
+                mergedCount++
+            }
         }
-        if (intervalIndex == intervals.size || intervals[intervalIndex].start >= delimiter.end) {
-            kept += delimiter
+        val outside = ArrayList<MarkerRewrite>(markers.size)
+        var diagramIndex = 0
+        for (marker in markers) {
+            while (diagramIndex < mergedCount && mergedEnds[diagramIndex] <= marker.start) {
+                diagramIndex++
+            }
+            if (diagramIndex == mergedCount || mergedStarts[diagramIndex] >= marker.end) {
+                outside += marker
+            }
         }
+        return outside
     }
-    return kept
+
+    fun outsideSortedIntervals(
+        delimiters: List<MarkerRewrite>,
+        intervals: List<MarkerRewrite>,
+    ): List<MarkerRewrite> {
+        if (delimiters.isEmpty() || intervals.isEmpty()) return delimiters
+        val sorted = delimiters.sortedBy { it.start }
+        val kept = ArrayList<MarkerRewrite>(sorted.size)
+        var intervalIndex = 0
+        for (delimiter in sorted) {
+            while (intervalIndex < intervals.size && intervals[intervalIndex].end <= delimiter.start) {
+                intervalIndex++
+            }
+            if (intervalIndex == intervals.size || intervals[intervalIndex].start >= delimiter.end) {
+                kept += delimiter
+            }
+        }
+        return kept
+    }
 }
 
 /** What a block's marker is drawn as off the cursor's line, or null where it is drawn as typed. */
@@ -194,9 +196,21 @@ fun taskToggleAtDrawnOffset(
     /** False for a piece of a note that does not start it: no frontmatter, as [parseMarkdown] takes it. */
     startsNote: Boolean = true,
 ): TextEdit? {
-    var shift = 0
     val document = parseMarkdown(source, startsNote)
-    val taskRewrite = markerRewrites(source, document, selection, editing, diagrams).firstOrNull { rewrite ->
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams)
+    return taskToggleAtDrawnOffset(source, document, rewrites, selection, drawnOffset)
+}
+
+/** [taskToggleAtDrawnOffset] over a pre-parsed [document] and precomputed [rewrites]. */
+fun taskToggleAtDrawnOffset(
+    source: CharSequence,
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    selection: SourceRange,
+    drawnOffset: Int,
+): TextEdit? {
+    var shift = 0
+    val taskRewrite = rewrites.firstOrNull { rewrite ->
         val drawnStart = rewrite.start + shift
         val drawnEnd = drawnStart + rewrite.replacement.length
         val glyph = when {
@@ -209,7 +223,8 @@ fun taskToggleAtDrawnOffset(
         hit
     }
     val line = taskRewrite?.let { document.lineAt(it.start) }
-    val box = line?.let { taskBoxIndex(source, it) }
+    val box = line?.takeIf { it.kind == BlockKind.Task }
+        ?.let { source.indexOf('[', startIndex = it.start).takeIf { i -> i in it.start until it.markerEnd } }
     return if (line == null || box == null) {
         null
     } else {
@@ -238,18 +253,34 @@ fun collapsedLinkUrlAtDrawnOffset(
 ): String? {
     val document = parseMarkdown(source, startsNote)
     if (document.links.isEmpty()) return null
+    val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
+    return collapsedLinkUrlAtDrawnOffset(document, rewrites, selection, drawnOffset, editing)
+}
+
+/**
+ * [collapsedLinkUrlAtDrawnOffset] over a pre-parsed [document] and precomputed [rewrites],
+ * optionally reusing prebuilt [offsets].
+ */
+fun collapsedLinkUrlAtDrawnOffset(
+    document: MarkdownDocument,
+    rewrites: List<MarkerRewrite>,
+    selection: SourceRange,
+    drawnOffset: Int,
+    editing: Boolean = true,
+    offsets: MarkerOffsets? = null,
+): String? {
+    if (document.links.isEmpty()) return null
     val editingLines = if (editing) document.linesIn(selection.min, selection.max) else emptyList()
     val hasEditingRange = editingLines.isNotEmpty()
     val editingStart = if (hasEditingRange) editingLines.first().start else 0
     val editingEnd = if (hasEditingRange) editingLines.last().end else -1
-    val rewrites = markerRewrites(source, document, selection, editing, diagrams, quotes)
-    val offsets = MarkerOffsets(rewrites)
+    val resolvedOffsets = offsets ?: MarkerOffsets(rewrites)
     val hit = document.links.firstOrNull { link ->
         if (hasEditingRange && link.start in editingStart..editingEnd) {
             false
         } else {
-            val drawnStart = offsets.map(link.labelStart)
-            val drawnEnd = offsets.map(link.labelEnd)
+            val drawnStart = resolvedOffsets.map(link.labelStart)
+            val drawnEnd = resolvedOffsets.map(link.labelEnd)
             drawnEnd > drawnStart && drawnOffset in drawnStart until drawnEnd
         }
     }
@@ -259,13 +290,11 @@ fun collapsedLinkUrlAtDrawnOffset(
 /** Read on every caret move, so only the cursor's line is parsed, in place. */
 fun taskToggleAtSourceOffset(source: CharSequence, offset: Int, selection: SourceRange): TextEdit? {
     val line = parseMarkdownLines(source, offset, offset).lineAt(offset)
-    val box = taskBoxIndex(source, line) ?: return null
+    val box = source.indexOf('[', startIndex = line.start)
+        .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
+        ?: return null
     return TextEdit(box + 1, box + 2, if (line.checked) " " else "x", selection)
 }
-
-private fun taskBoxIndex(source: CharSequence, line: MarkdownLine): Int? =
-    source.indexOf('[', startIndex = line.start)
-        .takeIf { line.kind == BlockKind.Task && it in line.start until line.markerEnd }
 
 /**
  * Source offsets to drawn offsets, once every rewrite has been applied.
