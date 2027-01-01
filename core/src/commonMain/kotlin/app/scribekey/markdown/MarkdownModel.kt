@@ -219,11 +219,11 @@ private fun openFenceBefore(source: CharSequence, lineStart: Int, from: Int): Fe
     var open = NO_FENCE
     var searchFrom = from
     while (searchFrom < lineStart) {
-        val ticks = source.indexOf(CODE_FENCE, searchFrom)
-        if (ticks == -1 || ticks >= lineStart) break
+        val ticks = source.indexOfBounded(CODE_FENCE, searchFrom, lineStart)
+        if (ticks == -1) break
         val start = source.lastIndexOf('\n', ticks - 1) + 1
-        val newline = source.indexOf('\n', ticks)
-        val end = if (newline == -1) source.length else newline
+        val newline = source.indexOfChar('\n', ticks, lineStart)
+        val end = if (newline == -1) lineStart else newline
         open = advanceFence(source.subSequence(start, end), open)
         searchFrom = end + 1
     }
