@@ -32,6 +32,7 @@ fun markdownPresentationThemed(
     startsNote: Boolean = true,
     /** A quote's bars; unspecified leaves a `>` line as typed. */
     quote: Color = Color.Unspecified,
+    findHighlights: FindHighlightLayer? = null,
 ): AnnotatedString {
     val colors = rememberMarkdownPreviewColors()
     val uriHandler = LocalUriHandler.current
@@ -41,6 +42,7 @@ fun markdownPresentationThemed(
         remember(colors, quote) { colors.copy(quote = quote) },
         startsNote,
         onLinkClick = openLink,
+        findHighlights = findHighlights,
     )
 }
 
@@ -66,6 +68,7 @@ fun markdownPresentation(
     colors: MarkdownColors,
     startsNote: Boolean = true,
     onLinkClick: ((String) -> Unit)? = null,
+    findHighlights: FindHighlightLayer? = null,
 ): AnnotatedString {
     val raw = source.text
     val document = parseMarkdown(raw, startsNote)
@@ -111,6 +114,9 @@ fun markdownPresentation(
             val start = offsets.map(span.start)
             val end = offsets.map(span.end)
             if (end > start) addStyle(span.item, start, end)
+        }
+        findHighlightSpans(raw.length, findHighlights, offsets, drawnLength = text.length).forEach { span ->
+            addStyle(span.style, span.start, span.end)
         }
     }
 }

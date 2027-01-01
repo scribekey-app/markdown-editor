@@ -8,11 +8,14 @@ import app.scribekey.markdown.BlockKind
 import app.scribekey.markdown.parseMarkdown
 import app.scribekey.markdown.SourceRange
 import app.scribekey.markdown.TextEdit
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -20,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 
@@ -94,42 +98,87 @@ fun MarkdownWithBlocks(
     onEdit: ((TextEdit) -> Unit)? = null,
     /** False when [source] is a piece of a note that does not start it, such as one speaker's block. */
     startsNote: Boolean = true,
+    findHighlights: FindHighlightLayer? = null,
+    /** Reports the active match's top Y offset in px relative to this composable for auto-scrolling. */
+    onActiveMatchTop: ((Float) -> Unit)? = null,
 ) {
     val parts = remember(source, adapters, startsNote) {
         markdownParts(source, adapters.mapTo(HashSet()) { it.key }, startsNote)
     }
     if (parts.none { it is MarkdownPart.Block }) {
-        ReaderPartText(source, 0, source, startsNote, style, color, onEdit, editorStyle, modifier)
+        ReaderPartText(
+            source, 0, source, startsNote, style, color, onEdit, editorStyle, modifier,
+            findHighlights = findHighlights,
+            onActiveMatchTop = onActiveMatchTop,
+        )
         return
     }
     BoxWithConstraints(modifier) {
         val width = maxWidth.value
         Column {
             parts.forEach { part ->
-                val text = source.substring(part.start, part.end)
-                // Only the part at the note's start can hold frontmatter; text after a block never does.
-                val partStartsNote = startsNote && part.start == 0
-                val fallback: @Composable () -> Unit = {
-                    val shown = markdownPresentationThemed(AnnotatedString(text.removeSuffix("\n")), partStartsNote)
-                    Text(shown, color = color, style = style)
-                }
-                when (part) {
-                    is MarkdownPart.Markdown -> ReaderPartText(
-                        source,
-                        part.start,
-                        text.removeSuffix("\n"),
-                        partStartsNote,
-                        style,
-                        color,
-                        onEdit,
-                        editorStyle,
-                    )
-                    is MarkdownPart.Block -> {
-                        val adapter = adapters.first { it.key.equals(part.key, ignoreCase = true) }
-                        val edit = onEdit?.let { apply -> { edit: TextEdit -> apply(edit.shiftedBy(part.bodyStart)) } }
-                        MarkdownBlock(adapter, part.source, width, edit, fallback)
-                    }
-                }
+                MarkdownPartItem(
+                    source = source,
+                    part = part,
+                    startsNote = startsNote,
+                    width = width,
+                    style = style,
+                    color = color,
+                    adapters = adapters,
+                    editorStyle = editorStyle,
+                    onEdit = onEdit,
+                    findHighlights = findHighlights,
+                    onActiveMatchTop = onActiveMatchTop,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownPartItem(
+    source: String,
+    part: MarkdownPart,
+    startsNote: Boolean,
+    width: Float,
+    style: TextStyle,
+    color: Color,
+    adapters: List<BlockAdapter<*>>,
+    editorStyle: EditorStyle,
+    onEdit: ((TextEdit) -> Unit)?,
+    findHighlights: FindHighlightLayer?,
+    onActiveMatchTop: ((Float) -> Unit)?,
+) {
+    val text = source.substring(part.start, part.end)
+    // Only the part at the note's start can hold frontmatter; text after a block never does.
+    val partStartsNote = startsNote && part.start == 0
+    var partTop by remember(part.start) { mutableFloatStateOf(0f) }
+    val trimmed = text.removeSuffix("\n")
+    val partFind = remember(findHighlights, part.start, trimmed.length) {
+        findHighlights?.slice(part.start, part.start + trimmed.length)
+    }
+    val fallback: @Composable () -> Unit = {
+        val shown = markdownPresentationThemed(AnnotatedString(trimmed), partStartsNote, findHighlights = partFind)
+        Text(shown, color = color, style = style)
+    }
+    when (part) {
+        is MarkdownPart.Markdown -> ReaderPartText(
+            source, part.start, trimmed, partStartsNote, style, color, onEdit, editorStyle,
+            modifier = Modifier.onGloballyPositioned { partTop = it.positionInParent().y },
+            findHighlights = findHighlights,
+            onActiveMatchTop = onActiveMatchTop?.let { report -> { lineTop -> report(partTop + lineTop) } },
+        )
+        is MarkdownPart.Block -> {
+            val blockFind = remember(findHighlights, part.start, part.end) {
+                findHighlights?.slice(part.start, part.end)
+            }
+            if (onActiveMatchTop != null && blockFind != null && blockFind.activeIndex >= 0) {
+                LaunchedEffect(blockFind.activeIndex, blockFind.matches, partTop) { onActiveMatchTop(partTop) }
+            }
+            val adapter = adapters.first { it.key.equals(part.key, ignoreCase = true) }
+            val edit = onEdit?.let { apply -> { edit: TextEdit -> apply(edit.shiftedBy(part.bodyStart)) } }
+            Box(Modifier.onGloballyPositioned { partTop = it.positionInParent().y }) {
+                MarkdownBlock(adapter, part.source, width, edit, fallback)
             }
         }
     }
