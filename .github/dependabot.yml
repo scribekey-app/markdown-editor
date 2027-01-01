@@ -1,0 +1,66 @@
+version: 2
+
+updates:
+  # Gradle dependencies (version catalog + build plugins)
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+      timezone: "Australia/Sydney"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      compose:
+        patterns:
+          - "androidx.compose*"
+        update-types:
+          - "minor"
+          - "patch"
+      detekt:
+        patterns:
+          - "dev.detekt*"
+        update-types:
+          - "minor"
+          - "patch"
+      test-libraries:
+        patterns:
+          - "junit*"
+        update-types:
+          - "major"
+          - "minor"
+          - "patch"
+      # Group security updates to avoid alert PR floods from plugin-classpath transitives.
+      gradle-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+    ignore:
+      # Kotlin and AGP are critical build toolchain dependencies - review manually.
+      # update-types scopes this to version updates, so security updates
+      # for these coordinates are still delivered.
+      - dependency-name: "org.jetbrains.kotlin*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "com.android.tools.build*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "com.android.library*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
+  # GitHub Actions
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+      timezone: "Australia/Sydney"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"

@@ -18,6 +18,12 @@ LANG=C.UTF-8 LC_ALL=C.UTF-8 ./gradlew \
   --continue
 ```
 
+When editing GitHub Actions workflows, also lint them locally to match CI's pinned `actionlint` step:
+
+```sh
+find .github/workflows -maxdepth 1 \( -name '*.yml' -o -name '*.yaml' \) ! -name '*.lock.yml' -exec actionlint {} +
+```
+
 ### Local macOS tests (macOS hardware only)
 
 Linux CI runners cannot execute Apple binaries. On macOS, also run:
